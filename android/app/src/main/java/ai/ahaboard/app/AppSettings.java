@@ -1,0 +1,146 @@
+package ai.ahaboard.app;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/**
+ * Local settings persisted on-device via SharedPreferences.
+ */
+public final class AppSettings {
+
+    private static final String PREFS = "ahaboard_settings";
+
+    public static final String DEFAULT_BASE_URL = "https://freebuff.com/api/v1/paid";
+    public static final String DEFAULT_MODEL = "gpt-4o-mini";
+    public static final String DEFAULT_LANGUAGE = "English";
+    public static final String DEFAULT_THEME = "system";
+    public static final String DEFAULT_FONT_SIZE = "medium";
+    public static final float DEFAULT_TEMPERATURE = 0.4f;
+
+    public static final String[] LANGUAGES = {
+            "English", "Chinese", "Spanish", "French", "German",
+            "Italian", "Portuguese", "Japanese", "Korean", "Malay"
+    };
+
+    public static final String[] THEMES = {"system", "light", "dark"};
+    public static final String[] FONT_SIZES = {"small", "medium", "large"};
+
+    private final SharedPreferences prefs;
+
+    public AppSettings(Context context) {
+        this.prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    public String getBaseUrl() {
+        return prefs.getString("base_url", DEFAULT_BASE_URL);
+    }
+
+    public void setBaseUrl(String value) {
+        prefs.edit().putString("base_url", cleanBaseUrl(value)).apply();
+    }
+
+    public String getApiKey() {
+        return prefs.getString("api_key", "");
+    }
+
+    public void setApiKey(String value) {
+        prefs.edit().putString("api_key", value == null ? "" : value.trim()).apply();
+    }
+
+    public String getModel() {
+        String v = prefs.getString("model", DEFAULT_MODEL);
+        return v == null || v.trim().isEmpty() ? DEFAULT_MODEL : v.trim();
+    }
+
+    public void setModel(String value) {
+        String clean = value == null || value.trim().isEmpty() ? DEFAULT_MODEL : value.trim();
+        prefs.edit().putString("model", clean).apply();
+    }
+
+    public String getLanguage() {
+        return prefs.getString("language", DEFAULT_LANGUAGE);
+    }
+
+    public void setLanguage(String value) {
+        prefs.edit().putString("language", value == null ? DEFAULT_LANGUAGE : value).apply();
+    }
+
+    public String getThemeMode() {
+        return prefs.getString("theme_mode", DEFAULT_THEME);
+    }
+
+    public void setThemeMode(String value) {
+        prefs.edit().putString("theme_mode", value == null ? DEFAULT_THEME : value).apply();
+    }
+
+    public String getFontSize() {
+        return prefs.getString("font_size", DEFAULT_FONT_SIZE);
+    }
+
+    public void setFontSize(String value) {
+        prefs.edit().putString("font_size", value == null ? DEFAULT_FONT_SIZE : value).apply();
+    }
+
+    public float getBoardTextSp() {
+        String fs = getFontSize();
+        if ("small".equals(fs)) return 13.5f;
+        if ("large".equals(fs)) return 17.5f;
+        return 15.5f;
+    }
+
+    public float getTemperature() {
+        return prefs.getFloat("temperature", DEFAULT_TEMPERATURE);
+    }
+
+    public void setTemperature(float value) {
+        float clamped = Math.max(0.0f, Math.min(1.5f, value));
+        prefs.edit().putFloat("temperature", clamped).apply();
+    }
+
+    public String getCustomPrompt() {
+        return prefs.getString("custom_prompt", "");
+    }
+
+    public void setCustomPrompt(String value) {
+        prefs.edit().putString("custom_prompt", value == null ? "" : value.trim()).apply();
+    }
+
+    public String getUpdateUrl() {
+        return prefs.getString("update_url", "");
+    }
+
+    public void setUpdateUrl(String value) {
+        prefs.edit().putString("update_url", value == null ? "" : value.trim()).apply();
+    }
+
+    public boolean hasApiKey() {
+        return !getApiKey().isEmpty();
+    }
+
+    public void resetDefaults() {
+        prefs.edit()
+                .putString("base_url", DEFAULT_BASE_URL)
+                .putString("api_key", "")
+                .putString("model", DEFAULT_MODEL)
+                .putString("language", DEFAULT_LANGUAGE)
+                .putString("theme_mode", DEFAULT_THEME)
+                .putString("font_size", DEFAULT_FONT_SIZE)
+                .putFloat("temperature", DEFAULT_TEMPERATURE)
+                .putString("custom_prompt", "")
+                .apply();
+    }
+
+    public static String cleanBaseUrl(String raw) {
+        String value = raw == null ? "" : raw.trim();
+        if (value.isEmpty()) {
+            return DEFAULT_BASE_URL;
+        }
+        if (!value.contains("://")) {
+            value = "https://" + value;
+        }
+        while (value.endsWith("/")) {
+            value = value.substring(0, value.length() - 1);
+        }
+        return value;
+    }
+}
