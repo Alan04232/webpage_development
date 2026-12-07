@@ -1,10 +1,5 @@
-node_modules
-.next
-out
-build
+android/build/
+*.idsig
+.DS_Store
 .env
 .env.local
-.DS_Store
-*.tsbuildinfo
-next-env.d.ts
-ref

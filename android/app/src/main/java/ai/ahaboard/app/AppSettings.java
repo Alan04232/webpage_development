@@ -16,6 +16,8 @@ public final class AppSettings {
     public static final String DEFAULT_THEME = "system";
     public static final String DEFAULT_FONT_SIZE = "medium";
     public static final float DEFAULT_TEMPERATURE = 0.4f;
+    public static final String DEFAULT_UPDATE_URL =
+            "https://raw.githubusercontent.com/Alan04232/webpage_development/main/releases/update.json";
 
     public static final String[] LANGUAGES = {
             "English", "Chinese", "Spanish", "French", "German",
@@ -106,7 +108,8 @@ public final class AppSettings {
     }
 
     public String getUpdateUrl() {
-        return prefs.getString("update_url", "");
+        String v = prefs.getString("update_url", DEFAULT_UPDATE_URL);
+        return v == null || v.trim().isEmpty() ? DEFAULT_UPDATE_URL : v.trim();
     }
 
     public void setUpdateUrl(String value) {
@@ -127,6 +130,7 @@ public final class AppSettings {
                 .putString("font_size", DEFAULT_FONT_SIZE)
                 .putFloat("temperature", DEFAULT_TEMPERATURE)
                 .putString("custom_prompt", "")
+                .putString("update_url", DEFAULT_UPDATE_URL)
                 .apply();
     }
 

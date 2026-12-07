@@ -1,0 +1,6 @@
+{
+  "versionCode": 1,
+  "versionName": "1.0.0",
+  "apkUrl": "https://github.com/Alan04232/webpage_development/raw/main/releases/ahaboard.apk",
+  "notes": "Standalone native Android app with AI API setup, dark mode, voice tutor, file/URL attachments, and in-app updates."
+}
