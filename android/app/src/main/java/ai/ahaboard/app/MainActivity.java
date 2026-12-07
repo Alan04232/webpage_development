@@ -1052,7 +1052,18 @@ public class MainActivity extends Activity {
                                                 installUpdateBtn.setEnabled(true);
                                                 installUpdateBtn.setText("Download & Install Update");
                                                 try {
-                                                    startActivity(installIntent);
+                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                                                            && !getPackageManager().canRequestPackageInstalls()) {
+                                                        Toast.makeText(MainActivity.this,
+                                                                "Allow 'Install unknown apps' for AhaBoard, then tap Install again.",
+                                                                Toast.LENGTH_LONG).show();
+                                                        Intent perm = new Intent(
+                                                                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                                                Uri.parse("package:" + getPackageName()));
+                                                        startActivity(perm);
+                                                    } else {
+                                                        startActivity(installIntent);
+                                                    }
                                                 } catch (Exception ex) {
                                                     updateStatus.setTextColor(palette.error);
                                                     updateStatus.setText("Could not launch installer: " + ex.getMessage());

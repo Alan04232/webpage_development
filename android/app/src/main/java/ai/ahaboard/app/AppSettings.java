@@ -109,7 +109,10 @@ public final class AppSettings {
 
     public String getUpdateUrl() {
         String v = prefs.getString("update_url", DEFAULT_UPDATE_URL);
-        return v == null || v.trim().isEmpty() ? DEFAULT_UPDATE_URL : v.trim();
+        if (v == null || v.trim().isEmpty() || v.contains("/releases/update.json")) {
+            return DEFAULT_UPDATE_URL;
+        }
+        return v.trim();
     }
 
     public void setUpdateUrl(String value) {

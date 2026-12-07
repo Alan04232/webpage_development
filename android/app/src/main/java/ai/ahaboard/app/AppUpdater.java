@@ -84,11 +84,17 @@ public final class AppUpdater {
         }
         HttpURLConnection conn = null;
         try {
-            URL url = new URL(urlText);
+            // Bust GitHub raw CDN cache so newly pushed update.json is seen immediately
+            String sep = urlText.contains("?") ? "&" : "?";
+            URL url = new URL(urlText + sep + "t=" + System.currentTimeMillis());
             conn = (HttpURLConnection) url.openConnection();
+            conn.setInstanceFollowRedirects(true);
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(12000);
+            conn.setUseCaches(false);
+            conn.setRequestProperty("User-Agent", "AhaBoard-Android/1.1");
+            conn.setRequestProperty("Cache-Control", "no-cache");
             conn.setRequestProperty("Accept", "application/json");
 
             int code = conn.getResponseCode();
@@ -141,6 +147,8 @@ public final class AppUpdater {
             conn.setInstanceFollowRedirects(true);
             conn.setConnectTimeout(12000);
             conn.setReadTimeout(30000);
+            conn.setUseCaches(false);
+            conn.setRequestProperty("User-Agent", "AhaBoard-Android/1.1");
 
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) {
