@@ -6,14 +6,17 @@
 
 ## Download APK (Android)
 
-Tap the link below on your Android phone to download the latest signed APK directly:
+Tap the link below on your Android phone to download the latest signed APK from **GitHub Releases**:
 
-> **[Download AhaBoard APK (v1.0.0)](https://github.com/Alan04232/webpage_development/raw/main/releases/ahaboard.apk)**
+> **[Download AhaBoard APK (v1.0.0 — GitHub Release)](https://github.com/Alan04232/webpage_development/releases/latest/download/ahaboard.apk)**
+
+*Direct CDN fallback (if needed):* [Download via raw.githubusercontent.com](https://raw.githubusercontent.com/Alan04232/webpage_development/main/releases/ahaboard.apk)
 
 ### How to Install on Your Phone
-1. Tap **Download AhaBoard APK** above (or open `releases/ahaboard.apk` and tap **Raw**).
-2. Open the downloaded `ahaboard.apk` file from your phone's notification shade or **Files / Downloads** app.
-3. If prompted, allow **Install unknown apps** for your browser or file manager, then tap **Install**.
+1. Tap **Download AhaBoard APK** above (or go to the **Releases** section of this repo).
+2. If you are inside the GitHub mobile app's built-in browser and the download stalls at 100%, tap **⋮ → Open in Browser (Chrome/Brave)** and download from there.
+3. Open the downloaded `ahaboard.apk` file from your phone's **Files / Downloads** app.
+4. If prompted, allow **Install unknown apps**, then tap **Install**.
 
 *(You can also install via ADB from a computer: `adb install -r releases/ahaboard.apk`)*
 
