@@ -1,6 +1,6 @@
 {
   "versionCode": 3,
   "versionName": "1.1.1",
-  "apkUrl": "https://raw.githubusercontent.com/Alan04232/webpage_development/main/ahaboard.apk",
-  "notes": "Fixed update URL migration, CDN cache-busting, and Android unknown-app install permission prompt."
+  "apkUrl": "https://github.com/Alan04232/webpage_development/releases/latest/download/ahaboard.apk",
+  "notes": "Handwritten whiteboard canvas, computed math graphs, Wikipedia/DuckDuckGo research, Teacher's Notes, and voice interruption."
 }

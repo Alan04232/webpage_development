@@ -1,0 +1,53 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "update.json"
+      - ".github/workflows/build-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 34 SDK & build-tools
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "build-tools;34.0.0" "platforms;android-34"
+
+      - name: Build signed APK
+        run: |
+          chmod +x android/build-apk.sh
+          ./android/build-apk.sh
+
+      - name: Publish to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v$(grep -E '^VERSION_NAME=' android/build-apk.sh | cut -d= -f2)"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" android/ahaboard.apk --clobber
+          else
+            gh release create "$TAG" android/ahaboard.apk \
+              --title "AhaBoard $TAG" \
+              --notes "Standalone native Android AI whiteboard tutor APK." \
+              --latest
+          fi
