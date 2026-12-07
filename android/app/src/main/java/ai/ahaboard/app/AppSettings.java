@@ -17,7 +17,7 @@ public final class AppSettings {
     public static final String DEFAULT_FONT_SIZE = "medium";
     public static final float DEFAULT_TEMPERATURE = 0.4f;
     public static final String DEFAULT_UPDATE_URL =
-            "https://raw.githubusercontent.com/Alan04232/webpage_development/main/releases/update.json";
+            "https://raw.githubusercontent.com/Alan04232/webpage_development/main/update.json";
 
     public static final String[] LANGUAGES = {
             "English", "Chinese", "Spanish", "French", "German",

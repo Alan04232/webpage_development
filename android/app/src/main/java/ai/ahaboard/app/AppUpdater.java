@@ -92,6 +92,10 @@ public final class AppUpdater {
             conn.setRequestProperty("Accept", "application/json");
 
             int code = conn.getResponseCode();
+            if (code == 404) {
+                return new UpdateResult(false, 0, "", "", "",
+                        "HTTP 404: Manifest not found. If using GitHub, ensure update.json exists and the repo is Public (or use a public/local URL).");
+            }
             if (code < 200 || code >= 300) {
                 return new UpdateResult(false, 0, "", "", "", "Server returned HTTP " + code);
             }
