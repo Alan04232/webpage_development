@@ -116,6 +116,22 @@ public final class AppSettings {
         prefs.edit().putString("update_url", value == null ? "" : value.trim()).apply();
     }
 
+    public boolean isWebResearchEnabled() {
+        return prefs.getBoolean("web_research", true);
+    }
+
+    public void setWebResearchEnabled(boolean enabled) {
+        prefs.edit().putBoolean("web_research", enabled).apply();
+    }
+
+    public boolean isAutoSpeakEnabled() {
+        return prefs.getBoolean("auto_speak", true);
+    }
+
+    public void setAutoSpeakEnabled(boolean enabled) {
+        prefs.edit().putBoolean("auto_speak", enabled).apply();
+    }
+
     public boolean hasApiKey() {
         return !getApiKey().isEmpty();
     }

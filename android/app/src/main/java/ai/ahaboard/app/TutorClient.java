@@ -11,11 +11,13 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Direct OpenAI-compatible SSE streaming client + offline demo fallback.
+ * Direct OpenAI-compatible SSE streaming client with grounded Wikipedia/DuckDuckGo research,
+ * internal Teacher's Notes planning, and structured whiteboard + voice commands.
  */
 public final class TutorClient {
 
@@ -23,22 +25,20 @@ public final class TutorClient {
     public static final String MODE_EXAM = "exam";
     public static final String MODE_HOMEWORK = "homework";
 
-    public static final String[][] SUGGESTIONS = {
-            {"Math", "What is a derivative, really?"},
-            {"Astronomy", "Why does the moon have phases?"},
-            {"Biology", "How does a vaccine teach your immune system?"},
-            {"Physics", "Why is the sky blue but sunsets red?"},
-            {"Biology", "What actually happens in photosynthesis?"}
-    };
-
     private static final String SYSTEM_PROMPT =
-            "You are ahaboard, an AI whiteboard tutor. You explain out loud while sketching the lesson step by step on a whiteboard.\n\n"
+            "You are ahaboard, a human-like AI whiteboard teacher. You think through a lesson plan first, then teach out loud while sketching step by step on a whiteboard.\n\n"
+                    + "First, write a brief hidden plan inside [NOTES]...[/NOTES] with: the teaching order, the exact worked solution, and the classic mistake to watch for.\n"
+                    + "Then output your lesson using ONLY these line prefixes (one command per line, plain text, no markdown):\n"
+                    + "HEADER: <short board title>\n"
+                    + "SPEAK: <natural spoken sentence explaining the current step like a warm teacher>\n"
+                    + "WRITE: <concise handwritten line for the whiteboard, e.g. \"1) ...\", under 90 chars>\n"
+                    + "DIAGRAM: <A> -> <B> -> <C>   (use when a flow or cause-effect diagram helps)\n"
+                    + "GRAPH: y = <math expression in x> | <xMin>..<xMax>   (use for equations/curves, e.g. GRAPH: y = x^2 - 4 | -4..4)\n\n"
                     + "Rules:\n"
-                    + "- Write the board in short lines. Use plain text only: no markdown tables, no code fences, no headings with \"#\".\n"
-                    + "- Number the steps that belong on the board, e.g. \"1) ...\" and keep each line under ~110 characters.\n"
-                    + "- Draw with words where a diagram would go: describe axes, arrows, forces, or a sketch in a few characters. Keep the sketch small and readable.\n"
-                    + "- Never dump the answer to homework in one go. Ask the student to attempt the next step.\n"
-                    + "- End with one short question to check understanding and a one-line \"Next up:\" suggestion.\n"
+                    + "- Alternate SPEAK: and WRITE:/DIAGRAM:/GRAPH: so every board stroke is explained out loud.\n"
+                    + "- Use the Verified Reference Material when provided so facts, dates, and formulas are accurate.\n"
+                    + "- In Homework mode, NEVER give the final answer: give one hint, write the setup, and ask the student what move comes next.\n"
+                    + "- End with one short SPEAK: check-in question.\n"
                     + "- Match the student's language.";
 
     public static final class ChatTurn {
@@ -53,8 +53,11 @@ public final class TutorClient {
 
     public interface StreamListener {
         void onMeta(String modelLabel, boolean isDemo);
-        void onDelta(String chunk);
-        void onDone();
+        void onSources(List<String> sources);
+        void onNotes(String notes);
+        void onBoardCommand(int type, String payload);
+        void onSpeak(String text);
+        void onDone(String rawAssistantText);
         void onError(String message);
     }
 
@@ -66,22 +69,22 @@ public final class TutorClient {
 
     public static String modePlaceholder(String mode) {
         if (MODE_EXAM.equals(mode)) {
-            return "Paste your study guide, or name the exam you're cramming for.\n(e.g., 'Biology midterm: heredity and evolution')";
+            return "Name the exam or paste your study guide…";
         }
         if (MODE_HOMEWORK.equals(mode)) {
-            return "Type the problem you're stuck on.\n(e.g., '2x + 5 = 17')";
+            return "Type the homework problem you're stuck on…";
         }
-        return "What topic would you like to learn?\n(e.g., 'Teach me about photosynthesis' or 'Explain quadratic equations')";
+        return "Ask anything you want taught on the whiteboard…";
     }
 
     private static String modeBrief(String mode) {
         if (MODE_EXAM.equals(mode)) {
-            return "Run an exam review: cover the key points, flag the classic traps, and finish by quizzing the student on the shaky bits.";
+            return "Run an exam review: cover the key points, flag the classic traps, and finish by quizzing the student.";
         }
         if (MODE_HOMEWORK.equals(mode)) {
-            return "Do NOT give the final answer. Ask what the student would try first, give one hint at a time, and confirm each step before moving on.";
+            return "Do NOT give the final answer. Ask what the student would try first, give one hint at a time, and confirm each step.";
         }
-        return "Teach the topic from first principles. Build up one idea at a time and give a small worked example.";
+        return "Teach the topic from first principles. Build up one idea at a time with a clear worked example.";
     }
 
     public static String chatEndpoint(String baseUrl) {
@@ -100,16 +103,26 @@ public final class TutorClient {
             List<ChatTurn> history,
             AtomicBoolean cancelled,
             StreamListener listener) {
+
+        ResearchClient.ResearchResult research = new ResearchClient.ResearchResult("", new ArrayList<>());
+        if (settings.isWebResearchEnabled()) {
+            research = ResearchClient.gather(prompt);
+            if (!research.sources.isEmpty()) {
+                listener.onSources(research.sources);
+            }
+        }
+
+        if (cancelled.get()) return;
+
         if (!settings.hasApiKey()) {
-            listener.onMeta("demo-lesson", true);
-            streamDemo(prompt, mode, cancelled, listener);
+            listener.onMeta("demo-tutor", true);
+            streamDemo(prompt, mode, research, cancelled, listener);
             return;
         }
 
         HttpURLConnection conn = null;
         try {
-            String endpoint = chatEndpoint(settings.getBaseUrl());
-            URL url = new URL(endpoint);
+            URL url = new URL(chatEndpoint(settings.getBaseUrl()));
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("POST");
             conn.setConnectTimeout(12000);
@@ -143,11 +156,13 @@ public final class TutorClient {
             StringBuilder userContent = new StringBuilder();
             userContent.append("Mode: ").append(mode).append(". ").append(modeBrief(mode))
                     .append("\nRespond in ").append(settings.getLanguage()).append(".");
+            if (research.hasData()) {
+                userContent.append("\n\nVerified Reference Material (Wikipedia / Knowledge APIs):\n")
+                        .append(research.contextText);
+            }
             if (attachedContext != null && !attachedContext.trim().isEmpty()) {
                 String ctx = attachedContext.trim();
-                if (ctx.length() > 4000) {
-                    ctx = ctx.substring(0, 4000);
-                }
+                if (ctx.length() > 4000) ctx = ctx.substring(0, 4000);
                 userContent.append("\n\nReference material attached by student:\n").append(ctx);
             }
             userContent.append("\n\nStudent: ").append(prompt);
@@ -157,7 +172,7 @@ public final class TutorClient {
                     .put("model", settings.getModel())
                     .put("stream", true)
                     .put("temperature", (double) settings.getTemperature())
-                    .put("max_tokens", 900)
+                    .put("max_tokens", 1100)
                     .put("messages", messages);
 
             byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
@@ -168,27 +183,24 @@ public final class TutorClient {
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) {
                 String detail = readAll(conn.getErrorStream());
-                if (detail.length() > 260) {
-                    detail = detail.substring(0, 260);
-                }
+                if (detail.length() > 260) detail = detail.substring(0, 260);
                 listener.onError("API responded HTTP " + code + (detail.isEmpty() ? "" : ": " + detail));
                 return;
             }
 
             listener.onMeta(settings.getModel(), false);
 
+            LineParser parser = new LineParser(listener);
+            StringBuilder fullRaw = new StringBuilder();
+
             try (BufferedReader reader = new BufferedReader(
                     new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
                 while (!cancelled.get() && (line = reader.readLine()) != null) {
                     String trimmed = line.trim();
-                    if (!trimmed.startsWith("data:")) {
-                        continue;
-                    }
+                    if (!trimmed.startsWith("data:")) continue;
                     String raw = trimmed.substring(5).trim();
-                    if ("[DONE]".equals(raw)) {
-                        break;
-                    }
+                    if ("[DONE]".equals(raw)) break;
                     try {
                         JSONObject json = new JSONObject(raw);
                         JSONArray choices = json.optJSONArray("choices");
@@ -198,17 +210,18 @@ public final class TutorClient {
                         if (delta.has("content") && !delta.isNull("content")) {
                             String chunk = delta.getString("content");
                             if (!chunk.isEmpty()) {
-                                listener.onDelta(chunk);
+                                fullRaw.append(chunk);
+                                parser.feed(chunk);
                             }
                         }
                     } catch (Exception ignored) {
-                        // ignore keep-alive or partial metadata frames
                     }
                 }
             }
 
             if (!cancelled.get()) {
-                listener.onDone();
+                parser.flush();
+                listener.onDone(fullRaw.toString());
             }
         } catch (Exception e) {
             if (!cancelled.get()) {
@@ -222,9 +235,76 @@ public final class TutorClient {
     }
 
     /**
-     * Tests the configured endpoint/key/model with a minimal completion request.
-     * Returns null on success, or an error description on failure.
+     * Parses streaming chunks line-by-line into [NOTES], SPEAK, HEADER, WRITE, DIAGRAM, and GRAPH.
      */
+    private static final class LineParser {
+        private final StreamListener listener;
+        private final StringBuilder lineBuf = new StringBuilder();
+        private final StringBuilder notesBuf = new StringBuilder();
+        private boolean inNotes = false;
+
+        LineParser(StreamListener listener) {
+            this.listener = listener;
+        }
+
+        void feed(String chunk) {
+            for (int i = 0; i < chunk.length(); i++) {
+                char c = chunk.charAt(i);
+                if (c == '\n') {
+                    processLine(lineBuf.toString());
+                    lineBuf.setLength(0);
+                } else if (c != '\r') {
+                    lineBuf.append(c);
+                }
+            }
+        }
+
+        void flush() {
+            if (lineBuf.length() > 0) {
+                processLine(lineBuf.toString());
+                lineBuf.setLength(0);
+            }
+        }
+
+        private void processLine(String rawLine) {
+            String line = rawLine.trim();
+            if (line.isEmpty()) return;
+
+            if (line.contains("[NOTES]")) {
+                inNotes = true;
+                String after = line.substring(line.indexOf("[NOTES]") + 7).trim();
+                if (!after.isEmpty()) notesBuf.append(after).append("\n");
+                return;
+            }
+            if (inNotes) {
+                if (line.contains("[/NOTES]")) {
+                    String before = line.substring(0, line.indexOf("[/NOTES]")).trim();
+                    if (!before.isEmpty()) notesBuf.append(before).append("\n");
+                    inNotes = false;
+                    listener.onNotes(notesBuf.toString().trim());
+                } else {
+                    notesBuf.append(line).append("\n");
+                }
+                return;
+            }
+
+            if (line.startsWith("HEADER:")) {
+                listener.onBoardCommand(WhiteboardView.TYPE_HEADER, line.substring(7).trim());
+            } else if (line.startsWith("SPEAK:")) {
+                listener.onSpeak(line.substring(6).trim());
+            } else if (line.startsWith("WRITE:")) {
+                listener.onBoardCommand(WhiteboardView.TYPE_WRITE, line.substring(6).trim());
+            } else if (line.startsWith("GRAPH:")) {
+                listener.onBoardCommand(WhiteboardView.TYPE_GRAPH, line.substring(6).trim());
+            } else if (line.startsWith("DIAGRAM:")) {
+                listener.onBoardCommand(WhiteboardView.TYPE_DIAGRAM, line.substring(8).trim());
+            } else {
+                // Fallback if model outputs plain text
+                listener.onBoardCommand(WhiteboardView.TYPE_WRITE, line);
+            }
+        }
+    }
+
     public static String testConnection(String baseUrl, String apiKey, String model) {
         if (apiKey == null || apiKey.trim().isEmpty()) {
             return "Enter an API key first (or leave blank to use Demo Mode).";
@@ -258,73 +338,68 @@ public final class TutorClient {
                 return null;
             }
             String detail = readAll(conn.getErrorStream());
-            if (detail.length() > 220) {
-                detail = detail.substring(0, 220);
-            }
+            if (detail.length() > 220) detail = detail.substring(0, 220);
             return "HTTP " + code + (detail.isEmpty() ? "" : ": " + detail);
         } catch (Exception e) {
             return e.getMessage() != null ? e.getMessage() : "Connection failed";
         } finally {
-            if (conn != null) {
-                conn.disconnect();
-            }
+            if (conn != null) conn.disconnect();
         }
     }
 
     private static void streamDemo(
             String prompt,
             String mode,
+            ResearchClient.ResearchResult research,
             AtomicBoolean cancelled,
             StreamListener listener) {
         String topic = prompt.trim().replaceAll("\\s+", " ");
-        if (topic.length() > 110) {
-            topic = topic.substring(0, 110);
-        }
-        if (topic.isEmpty()) {
-            topic = "this topic";
-        }
+        if (topic.length() > 90) topic = topic.substring(0, 90);
+        if (topic.isEmpty()) topic = "Lesson";
 
-        StringBuilder sb = new StringBuilder();
-        sb.append("Demo mode: add your API key in Settings to stream live AI lessons.\n\n");
-        sb.append(MODE_HOMEWORK.equals(mode) ? "Homework: " : "Board: ").append(topic).append("\n\n");
+        listener.onNotes("Plan:\n1. Introduce core concept\n2. Draw diagram & curve\n3. Check understanding");
 
+        List<String> script = new ArrayList<>();
+        script.add("HEADER: " + topic);
+        script.add("SPEAK: Let's break this down step by step on the whiteboard.");
+        if (research.hasData()) {
+            String snippet = research.contextText.replace("\n", " ");
+            if (snippet.length() > 140) snippet = snippet.substring(0, 140) + "...";
+            script.add("WRITE: Verified note: " + snippet);
+            script.add("SPEAK: I pulled a quick reference note from Wikipedia to keep our facts exact.");
+        }
         if (MODE_HOMEWORK.equals(mode)) {
-            sb.append("1) Write down what you are given and what you want.\n");
-            sb.append("2) Ask: what is happening to the thing you want to isolate?\n");
-            sb.append("3) Undo it in reverse order, one move per line.\n");
-            sb.append("4) Substitute your value back in and check it.\n\n");
-            sb.append("Before I say anything else: what would you move first? Try that line yourself and I will check it.\n\n");
-            sb.append("Next up: the same problem with one extra term.");
+            script.add("WRITE: 1) Write what is given and what you want to find.");
+            script.add("SPEAK: First, let's list what we know and what we want to isolate.");
+            script.add("DIAGRAM: Given -> Isolate -> Check");
+            script.add("WRITE: 2) Undo operations in reverse order, one per line.");
+            script.add("SPEAK: What would you move first? Try that step and tell me!");
         } else {
-            sb.append("1) Start from what you already know\n");
-            sb.append("2) Name the one idea the rest hangs on\n");
-            sb.append("3) Draw it: axes, arrow, or a small sketch\n");
-            sb.append("4) Work one example slowly, line by line\n");
-            sb.append("5) Spot the classic trap, and why it catches people\n\n");
-            sb.append("Quick check: in your own words, what is the one step that makes this work?\n\n");
-            sb.append("Next up: a slightly harder example with the same idea.");
+            script.add("WRITE: 1) Core idea: start from first principles.");
+            script.add("DIAGRAM: Input -> Rule -> Result");
+            script.add("SPEAK: Notice how each step connects to the next.");
+            script.add("GRAPH: y = x^2 - 2 | -3..3");
+            script.add("WRITE: 2) Here is the curve plotted accurately on the board.");
+            script.add("SPEAK: Demo mode is active. Add your API key in Settings for live custom lessons. What part should we zoom in on?");
         }
 
-        String[] tokens = sb.toString().split("(?<=\\s)");
-        for (String token : tokens) {
-            if (cancelled.get()) {
-                return;
-            }
-            listener.onDelta(token);
+        LineParser parser = new LineParser(listener);
+        StringBuilder raw = new StringBuilder();
+        for (String line : script) {
+            if (cancelled.get()) return;
+            raw.append(line).append("\n");
+            parser.feed(line + "\n");
             try {
-                Thread.sleep(28);
+                Thread.sleep(320);
             } catch (InterruptedException ignored) {
                 return;
             }
         }
         if (!cancelled.get()) {
-            listener.onDone();
+            listener.onDone(raw.toString());
         }
     }
 
-    /**
-     * Fetches a webpage or text URL and returns plain readable text (up to 4000 chars).
-     */
     public static String fetchUrlText(String rawUrl) throws IOException {
         String urlText = rawUrl == null ? "" : rawUrl.trim();
         if (!urlText.startsWith("http://") && !urlText.startsWith("https://")) {
@@ -336,7 +411,7 @@ public final class TutorClient {
             conn.setInstanceFollowRedirects(true);
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(12000);
-            conn.setRequestProperty("User-Agent", "AhaBoard-Android/1.0");
+            conn.setRequestProperty("User-Agent", "AhaBoard-Android/1.1");
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) {
                 throw new IOException("HTTP " + code);
@@ -348,14 +423,10 @@ public final class TutorClient {
                     .replaceAll("(?s)<[^>]+>", " ")
                     .replaceAll("\\s+", " ")
                     .trim();
-            if (stripped.length() > 4000) {
-                stripped = stripped.substring(0, 4000);
-            }
+            if (stripped.length() > 4000) stripped = stripped.substring(0, 4000);
             return stripped;
         } finally {
-            if (conn != null) {
-                conn.disconnect();
-            }
+            if (conn != null) conn.disconnect();
         }
     }
 
