@@ -1,6 +1,6 @@
 {
-  "versionCode": 3,
-  "versionName": "1.1.1",
+  "versionCode": 4,
+  "versionName": "1.2.0",
   "apkUrl": "https://github.com/Alan04232/webpage_development/releases/latest/download/ahaboard.apk",
-  "notes": "Handwritten whiteboard canvas, computed math graphs, Wikipedia/DuckDuckGo research, Teacher's Notes, and voice interruption."
+  "notes": "Removed demo fallback (strict system error reporting), added PDF text extraction, fixed URL fetching & API settings persistence, and hardened SSE parsing."
 }

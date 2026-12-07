@@ -10,7 +10,7 @@ public final class AppSettings {
 
     private static final String PREFS = "ahaboard_settings";
 
-    public static final String DEFAULT_BASE_URL = "https://freebuff.com/api/v1/paid";
+    public static final String DEFAULT_BASE_URL = "https://api.openai.com/v1";
     public static final String DEFAULT_MODEL = "gpt-4o-mini";
     public static final String DEFAULT_LANGUAGE = "English";
     public static final String DEFAULT_THEME = "system";
@@ -38,7 +38,7 @@ public final class AppSettings {
     }
 
     public void setBaseUrl(String value) {
-        prefs.edit().putString("base_url", cleanBaseUrl(value)).apply();
+        prefs.edit().putString("base_url", cleanBaseUrl(value)).commit();
     }
 
     public String getApiKey() {
@@ -46,7 +46,7 @@ public final class AppSettings {
     }
 
     public void setApiKey(String value) {
-        prefs.edit().putString("api_key", value == null ? "" : value.trim()).apply();
+        prefs.edit().putString("api_key", value == null ? "" : value.trim()).commit();
     }
 
     public String getModel() {
@@ -56,7 +56,7 @@ public final class AppSettings {
 
     public void setModel(String value) {
         String clean = value == null || value.trim().isEmpty() ? DEFAULT_MODEL : value.trim();
-        prefs.edit().putString("model", clean).apply();
+        prefs.edit().putString("model", clean).commit();
     }
 
     public String getLanguage() {

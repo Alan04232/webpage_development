@@ -11,7 +11,6 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -52,7 +51,7 @@ public final class TutorClient {
     }
 
     public interface StreamListener {
-        void onMeta(String modelLabel, boolean isDemo);
+        void onMeta(String modelLabel);
         void onSources(List<String> sources);
         void onNotes(String notes);
         void onBoardCommand(int type, String payload);
@@ -104,7 +103,12 @@ public final class TutorClient {
             AtomicBoolean cancelled,
             StreamListener listener) {
 
-        ResearchClient.ResearchResult research = new ResearchClient.ResearchResult("", new ArrayList<>());
+        if (!settings.hasApiKey()) {
+            listener.onError("System Error: No API key configured. Open API & Settings to connect your AI model.");
+            return;
+        }
+
+        ResearchClient.ResearchResult research = null;
         if (settings.isWebResearchEnabled()) {
             research = ResearchClient.gather(prompt);
             if (!research.sources.isEmpty()) {
@@ -114,22 +118,17 @@ public final class TutorClient {
 
         if (cancelled.get()) return;
 
-        if (!settings.hasApiKey()) {
-            listener.onMeta("demo-tutor", true);
-            streamDemo(prompt, mode, research, cancelled, listener);
-            return;
-        }
-
         HttpURLConnection conn = null;
         try {
             URL url = new URL(chatEndpoint(settings.getBaseUrl()));
             conn = (HttpURLConnection) url.openConnection();
+            conn.setInstanceFollowRedirects(true);
             conn.setRequestMethod("POST");
-            conn.setConnectTimeout(12000);
-            conn.setReadTimeout(45000);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(60000);
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            conn.setRequestProperty("Accept", "text/event-stream");
+            conn.setRequestProperty("Accept", "text/event-stream, application/json");
             conn.setRequestProperty("Authorization", "Bearer " + settings.getApiKey());
 
             String system = SYSTEM_PROMPT;
@@ -146,9 +145,7 @@ public final class TutorClient {
                 for (int i = start; i < history.size(); i++) {
                     ChatTurn turn = history.get(i);
                     String content = turn.content == null ? "" : turn.content;
-                    if (content.length() > 2000) {
-                        content = content.substring(0, 2000);
-                    }
+                    if (content.length() > 2000) content = content.substring(0, 2000);
                     messages.put(new JSONObject().put("role", turn.role).put("content", content));
                 }
             }
@@ -156,13 +153,13 @@ public final class TutorClient {
             StringBuilder userContent = new StringBuilder();
             userContent.append("Mode: ").append(mode).append(". ").append(modeBrief(mode))
                     .append("\nRespond in ").append(settings.getLanguage()).append(".");
-            if (research.hasData()) {
+            if (research != null && research.hasData()) {
                 userContent.append("\n\nVerified Reference Material (Wikipedia / Knowledge APIs):\n")
                         .append(research.contextText);
             }
             if (attachedContext != null && !attachedContext.trim().isEmpty()) {
                 String ctx = attachedContext.trim();
-                if (ctx.length() > 4000) ctx = ctx.substring(0, 4000);
+                if (ctx.length() > 6000) ctx = ctx.substring(0, 6000);
                 userContent.append("\n\nReference material attached by student:\n").append(ctx);
             }
             userContent.append("\n\nStudent: ").append(prompt);
@@ -172,7 +169,7 @@ public final class TutorClient {
                     .put("model", settings.getModel())
                     .put("stream", true)
                     .put("temperature", (double) settings.getTemperature())
-                    .put("max_tokens", 1100)
+                    .put("max_tokens", 1200)
                     .put("messages", messages);
 
             byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
@@ -182,50 +179,96 @@ public final class TutorClient {
 
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) {
-                String detail = readAll(conn.getErrorStream());
-                if (detail.length() > 260) detail = detail.substring(0, 260);
-                listener.onError("API responded HTTP " + code + (detail.isEmpty() ? "" : ": " + detail));
+                String detail = extractApiError(readAll(conn.getErrorStream()));
+                listener.onError("System Error: API responded HTTP " + code
+                        + (detail.isEmpty() ? "" : " (" + detail + ")"));
                 return;
             }
 
-            listener.onMeta(settings.getModel(), false);
+            listener.onMeta(settings.getModel());
 
             LineParser parser = new LineParser(listener);
             StringBuilder fullRaw = new StringBuilder();
+            StringBuilder nonStreamBuf = new StringBuilder();
 
             try (BufferedReader reader = new BufferedReader(
                     new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
                 while (!cancelled.get() && (line = reader.readLine()) != null) {
                     String trimmed = line.trim();
-                    if (!trimmed.startsWith("data:")) continue;
-                    String raw = trimmed.substring(5).trim();
-                    if ("[DONE]".equals(raw)) break;
-                    try {
-                        JSONObject json = new JSONObject(raw);
-                        JSONArray choices = json.optJSONArray("choices");
-                        if (choices == null || choices.length() == 0) continue;
-                        JSONObject delta = choices.getJSONObject(0).optJSONObject("delta");
-                        if (delta == null) continue;
-                        if (delta.has("content") && !delta.isNull("content")) {
-                            String chunk = delta.getString("content");
-                            if (!chunk.isEmpty()) {
+                    if (trimmed.isEmpty()) continue;
+
+                    if (trimmed.startsWith("data:")) {
+                        String raw = trimmed.substring(5).trim();
+                        if ("[DONE]".equals(raw)) break;
+                        try {
+                            JSONObject json = new JSONObject(raw);
+                            if (json.has("error")) {
+                                listener.onError("System Error: " + extractApiError(raw));
+                                return;
+                            }
+                            JSONArray choices = json.optJSONArray("choices");
+                            if (choices == null || choices.length() == 0) continue;
+                            JSONObject choice = choices.getJSONObject(0);
+                            JSONObject delta = choice.optJSONObject("delta");
+                            String chunk = null;
+                            if (delta != null && delta.has("content") && !delta.isNull("content")) {
+                                chunk = delta.getString("content");
+                            } else {
+                                JSONObject msg = choice.optJSONObject("message");
+                                if (msg != null && msg.has("content") && !msg.isNull("content")) {
+                                    chunk = msg.getString("content");
+                                }
+                            }
+                            if (chunk != null && !chunk.isEmpty()) {
                                 fullRaw.append(chunk);
                                 parser.feed(chunk);
                             }
+                        } catch (Exception ignored) {
                         }
-                    } catch (Exception ignored) {
+                    } else {
+                        // Some providers ignore stream=true and return plain JSON
+                        nonStreamBuf.append(trimmed).append("\n");
                     }
                 }
             }
 
-            if (!cancelled.get()) {
-                parser.flush();
-                listener.onDone(fullRaw.toString());
+            if (cancelled.get()) return;
+
+            if (fullRaw.length() == 0 && nonStreamBuf.length() > 0) {
+                String plain = nonStreamBuf.toString().trim();
+                try {
+                    JSONObject json = new JSONObject(plain);
+                    if (json.has("error")) {
+                        listener.onError("System Error: " + extractApiError(plain));
+                        return;
+                    }
+                    JSONArray choices = json.optJSONArray("choices");
+                    if (choices != null && choices.length() > 0) {
+                        JSONObject msg = choices.getJSONObject(0).optJSONObject("message");
+                        if (msg != null) {
+                            String content = msg.optString("content", "");
+                            if (!content.isEmpty()) {
+                                fullRaw.append(content);
+                                parser.feed(content);
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
             }
+
+            parser.flush();
+
+            if (fullRaw.toString().trim().isEmpty()) {
+                listener.onError("System Error: AI model returned no content. Check your API Base URL, Model Name, and API Key.");
+                return;
+            }
+
+            listener.onDone(fullRaw.toString());
         } catch (Exception e) {
             if (!cancelled.get()) {
-                listener.onError(e.getMessage() != null ? e.getMessage() : "Connection failed");
+                listener.onError("System Error: " + (e.getMessage() != null ? e.getMessage() : "Connection failed"));
             }
         } finally {
             if (conn != null) {
@@ -237,17 +280,17 @@ public final class TutorClient {
     /**
      * Parses streaming chunks line-by-line into [NOTES], SPEAK, HEADER, WRITE, DIAGRAM, and GRAPH.
      */
-    private static final class LineParser {
+    public static final class LineParser {
         private final StreamListener listener;
         private final StringBuilder lineBuf = new StringBuilder();
         private final StringBuilder notesBuf = new StringBuilder();
         private boolean inNotes = false;
 
-        LineParser(StreamListener listener) {
+        public LineParser(StreamListener listener) {
             this.listener = listener;
         }
 
-        void feed(String chunk) {
+        public void feed(String chunk) {
             for (int i = 0; i < chunk.length(); i++) {
                 char c = chunk.charAt(i);
                 if (c == '\n') {
@@ -259,10 +302,15 @@ public final class TutorClient {
             }
         }
 
-        void flush() {
+        public void flush() {
             if (lineBuf.length() > 0) {
                 processLine(lineBuf.toString());
                 lineBuf.setLength(0);
+            }
+            if (inNotes && notesBuf.length() > 0) {
+                inNotes = false;
+                listener.onNotes(notesBuf.toString().trim());
+                notesBuf.setLength(0);
             }
         }
 
@@ -270,52 +318,72 @@ public final class TutorClient {
             String line = rawLine.trim();
             if (line.isEmpty()) return;
 
-            if (line.contains("[NOTES]")) {
+            // Strip optional markdown bullet/bold around command prefixes
+            String normalized = line.replaceFirst("^[-*]\\s+", "").replace("**", "").trim();
+
+            if (normalized.contains("[NOTES]")) {
                 inNotes = true;
-                String after = line.substring(line.indexOf("[NOTES]") + 7).trim();
+                String after = normalized.substring(normalized.indexOf("[NOTES]") + 7).trim();
                 if (!after.isEmpty()) notesBuf.append(after).append("\n");
                 return;
             }
             if (inNotes) {
-                if (line.contains("[/NOTES]")) {
-                    String before = line.substring(0, line.indexOf("[/NOTES]")).trim();
+                if (normalized.contains("[/NOTES]")) {
+                    String before = normalized.substring(0, normalized.indexOf("[/NOTES]")).trim();
                     if (!before.isEmpty()) notesBuf.append(before).append("\n");
                     inNotes = false;
                     listener.onNotes(notesBuf.toString().trim());
+                    notesBuf.setLength(0);
+                    return;
+                }
+                // Safety: if model forgot [/NOTES] and started teaching, auto-close notes
+                if (startsWithCommand(normalized)) {
+                    inNotes = false;
+                    if (notesBuf.length() > 0) {
+                        listener.onNotes(notesBuf.toString().trim());
+                        notesBuf.setLength(0);
+                    }
                 } else {
                     notesBuf.append(line).append("\n");
+                    return;
                 }
-                return;
             }
 
-            if (line.startsWith("HEADER:")) {
-                listener.onBoardCommand(WhiteboardView.TYPE_HEADER, line.substring(7).trim());
-            } else if (line.startsWith("SPEAK:")) {
-                listener.onSpeak(line.substring(6).trim());
-            } else if (line.startsWith("WRITE:")) {
-                listener.onBoardCommand(WhiteboardView.TYPE_WRITE, line.substring(6).trim());
-            } else if (line.startsWith("GRAPH:")) {
-                listener.onBoardCommand(WhiteboardView.TYPE_GRAPH, line.substring(6).trim());
-            } else if (line.startsWith("DIAGRAM:")) {
-                listener.onBoardCommand(WhiteboardView.TYPE_DIAGRAM, line.substring(8).trim());
+            String upper = normalized.toUpperCase();
+            if (upper.startsWith("HEADER:")) {
+                listener.onBoardCommand(WhiteboardView.TYPE_HEADER, normalized.substring(7).trim());
+            } else if (upper.startsWith("SPEAK:")) {
+                listener.onSpeak(normalized.substring(6).trim());
+            } else if (upper.startsWith("WRITE:")) {
+                listener.onBoardCommand(WhiteboardView.TYPE_WRITE, normalized.substring(6).trim());
+            } else if (upper.startsWith("GRAPH:")) {
+                listener.onBoardCommand(WhiteboardView.TYPE_GRAPH, normalized.substring(6).trim());
+            } else if (upper.startsWith("DIAGRAM:")) {
+                listener.onBoardCommand(WhiteboardView.TYPE_DIAGRAM, normalized.substring(8).trim());
             } else {
-                // Fallback if model outputs plain text
                 listener.onBoardCommand(WhiteboardView.TYPE_WRITE, line);
             }
+        }
+
+        private static boolean startsWithCommand(String s) {
+            String u = s.toUpperCase();
+            return u.startsWith("HEADER:") || u.startsWith("SPEAK:")
+                    || u.startsWith("WRITE:") || u.startsWith("GRAPH:") || u.startsWith("DIAGRAM:");
         }
     }
 
     public static String testConnection(String baseUrl, String apiKey, String model) {
         if (apiKey == null || apiKey.trim().isEmpty()) {
-            return "Enter an API key first (or leave blank to use Demo Mode).";
+            return "Enter an API key first.";
         }
         HttpURLConnection conn = null;
         try {
             URL url = new URL(chatEndpoint(baseUrl));
             conn = (HttpURLConnection) url.openConnection();
+            conn.setInstanceFollowRedirects(true);
             conn.setRequestMethod("POST");
-            conn.setConnectTimeout(10000);
-            conn.setReadTimeout(15000);
+            conn.setConnectTimeout(12000);
+            conn.setReadTimeout(20000);
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             conn.setRequestProperty("Authorization", "Bearer " + apiKey.trim());
@@ -326,7 +394,7 @@ public final class TutorClient {
             JSONObject body = new JSONObject()
                     .put("model", model == null || model.trim().isEmpty() ? AppSettings.DEFAULT_MODEL : model.trim())
                     .put("stream", false)
-                    .put("max_tokens", 5)
+                    .put("max_tokens", 16)
                     .put("messages", messages);
 
             try (OutputStream os = conn.getOutputStream()) {
@@ -335,10 +403,13 @@ public final class TutorClient {
 
             int code = conn.getResponseCode();
             if (code >= 200 && code < 300) {
+                String resp = readAll(conn.getInputStream());
+                if (resp.contains("\"error\"")) {
+                    return extractApiError(resp);
+                }
                 return null;
             }
-            String detail = readAll(conn.getErrorStream());
-            if (detail.length() > 220) detail = detail.substring(0, 220);
+            String detail = extractApiError(readAll(conn.getErrorStream()));
             return "HTTP " + code + (detail.isEmpty() ? "" : ": " + detail);
         } catch (Exception e) {
             return e.getMessage() != null ? e.getMessage() : "Connection failed";
@@ -347,61 +418,11 @@ public final class TutorClient {
         }
     }
 
-    private static void streamDemo(
-            String prompt,
-            String mode,
-            ResearchClient.ResearchResult research,
-            AtomicBoolean cancelled,
-            StreamListener listener) {
-        String topic = prompt.trim().replaceAll("\\s+", " ");
-        if (topic.length() > 90) topic = topic.substring(0, 90);
-        if (topic.isEmpty()) topic = "Lesson";
-
-        listener.onNotes("Plan:\n1. Introduce core concept\n2. Draw diagram & curve\n3. Check understanding");
-
-        List<String> script = new ArrayList<>();
-        script.add("HEADER: " + topic);
-        script.add("SPEAK: Let's break this down step by step on the whiteboard.");
-        if (research.hasData()) {
-            String snippet = research.contextText.replace("\n", " ");
-            if (snippet.length() > 140) snippet = snippet.substring(0, 140) + "...";
-            script.add("WRITE: Verified note: " + snippet);
-            script.add("SPEAK: I pulled a quick reference note from Wikipedia to keep our facts exact.");
-        }
-        if (MODE_HOMEWORK.equals(mode)) {
-            script.add("WRITE: 1) Write what is given and what you want to find.");
-            script.add("SPEAK: First, let's list what we know and what we want to isolate.");
-            script.add("DIAGRAM: Given -> Isolate -> Check");
-            script.add("WRITE: 2) Undo operations in reverse order, one per line.");
-            script.add("SPEAK: What would you move first? Try that step and tell me!");
-        } else {
-            script.add("WRITE: 1) Core idea: start from first principles.");
-            script.add("DIAGRAM: Input -> Rule -> Result");
-            script.add("SPEAK: Notice how each step connects to the next.");
-            script.add("GRAPH: y = x^2 - 2 | -3..3");
-            script.add("WRITE: 2) Here is the curve plotted accurately on the board.");
-            script.add("SPEAK: Demo mode is active. Add your API key in Settings for live custom lessons. What part should we zoom in on?");
-        }
-
-        LineParser parser = new LineParser(listener);
-        StringBuilder raw = new StringBuilder();
-        for (String line : script) {
-            if (cancelled.get()) return;
-            raw.append(line).append("\n");
-            parser.feed(line + "\n");
-            try {
-                Thread.sleep(320);
-            } catch (InterruptedException ignored) {
-                return;
-            }
-        }
-        if (!cancelled.get()) {
-            listener.onDone(raw.toString());
-        }
-    }
-
     public static String fetchUrlText(String rawUrl) throws IOException {
         String urlText = rawUrl == null ? "" : rawUrl.trim();
+        if (urlText.isEmpty()) {
+            throw new IOException("URL is empty");
+        }
         if (!urlText.startsWith("http://") && !urlText.startsWith("https://")) {
             urlText = "https://" + urlText;
         }
@@ -409,25 +430,57 @@ public final class TutorClient {
         try {
             conn = (HttpURLConnection) new URL(urlText).openConnection();
             conn.setInstanceFollowRedirects(true);
-            conn.setConnectTimeout(10000);
-            conn.setReadTimeout(12000);
-            conn.setRequestProperty("User-Agent", "AhaBoard-Android/1.1");
+            conn.setConnectTimeout(12000);
+            conn.setReadTimeout(15000);
+            conn.setRequestProperty("User-Agent",
+                    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36");
+            conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8");
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) {
-                throw new IOException("HTTP " + code);
+                throw new IOException("Site returned HTTP " + code);
             }
             String body = readAll(conn.getInputStream());
             String stripped = body
                     .replaceAll("(?is)<script[^>]*>.*?</script>", " ")
                     .replaceAll("(?is)<style[^>]*>.*?</style>", " ")
+                    .replaceAll("(?is)<noscript[^>]*>.*?</noscript>", " ")
+                    .replaceAll("(?is)<svg[^>]*>.*?</svg>", " ")
+                    .replaceAll("(?is)<nav[^>]*>.*?</nav>", " ")
+                    .replaceAll("(?is)<footer[^>]*>.*?</footer>", " ")
                     .replaceAll("(?s)<[^>]+>", " ")
+                    .replace("&amp;", "&")
+                    .replace("&lt;", "<")
+                    .replace("&gt;", ">")
+                    .replace("&quot;", "\"")
+                    .replace("&#39;", "'")
+                    .replace("&nbsp;", " ")
                     .replaceAll("\\s+", " ")
                     .trim();
-            if (stripped.length() > 4000) stripped = stripped.substring(0, 4000);
+            if (stripped.isEmpty()) {
+                throw new IOException("No readable text found at that URL");
+            }
+            if (stripped.length() > 6000) stripped = stripped.substring(0, 6000);
             return stripped;
         } finally {
             if (conn != null) conn.disconnect();
         }
+    }
+
+    private static String extractApiError(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "";
+        try {
+            JSONObject obj = new JSONObject(raw);
+            JSONObject err = obj.optJSONObject("error");
+            if (err != null) {
+                String msg = err.optString("message", "").trim();
+                if (!msg.isEmpty()) return msg;
+            }
+            String msg = obj.optString("message", "").trim();
+            if (!msg.isEmpty()) return msg;
+        } catch (Exception ignored) {
+        }
+        String trimmed = raw.trim();
+        return trimmed.length() > 220 ? trimmed.substring(0, 220) : trimmed;
     }
 
     private static String readAll(InputStream stream) {
@@ -436,7 +489,7 @@ public final class TutorClient {
             StringBuilder sb = new StringBuilder();
             String line;
             while ((line = br.readLine()) != null) {
-                sb.append(line);
+                sb.append(line).append("\n");
             }
             return sb.toString();
         } catch (IOException ignored) {

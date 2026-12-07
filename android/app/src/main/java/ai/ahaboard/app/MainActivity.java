@@ -115,16 +115,40 @@ public class MainActivity extends Activity {
             io.execute(() -> {
                 try (InputStream is = getContentResolver().openInputStream(uri)) {
                     if (is == null) return;
-                    BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
-                    StringBuilder sb = new StringBuilder();
-                    String line;
-                    while ((line = br.readLine()) != null && sb.length() < 4000) {
-                        sb.append(line).append("\n");
-                    }
                     String name = queryDisplayName(uri);
+                    String mime = getContentResolver().getType(uri);
+                    boolean isPdf = (mime != null && mime.toLowerCase(Locale.US).contains("pdf"))
+                            || name.toLowerCase(Locale.US).endsWith(".pdf");
+
+                    final String extracted;
+                    if (isPdf) {
+                        extracted = PdfExtractor.extractText(is, 6000);
+                        if (extracted.isEmpty()) {
+                            runOnUiThread(() -> Toast.makeText(
+                                    this,
+                                    "PDF has no selectable text (may be scanned images).",
+                                    Toast.LENGTH_LONG).show());
+                            return;
+                        }
+                    } else {
+                        BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
+                        StringBuilder sb = new StringBuilder();
+                        String line;
+                        while ((line = br.readLine()) != null && sb.length() < 6000) {
+                            sb.append(line).append("\n");
+                        }
+                        extracted = sb.toString().trim();
+                    }
+
+                    if (extracted.isEmpty()) {
+                        runOnUiThread(() -> Toast.makeText(
+                                this, "Selected file is empty.", Toast.LENGTH_SHORT).show());
+                        return;
+                    }
+
                     runOnUiThread(() -> {
-                        attachedLabel = name;
-                        attachedContent = sb.toString().trim();
+                        attachedLabel = name + " (" + extracted.length() + " chars)";
+                        attachedContent = extracted;
                         Toast.makeText(this, "Attached: " + name, Toast.LENGTH_SHORT).show();
                         render();
                     });
@@ -309,12 +333,12 @@ public class MainActivity extends Activity {
         topControls.addView(modesRow);
 
         TextView connStatus = new TextView(this);
-        String statusText = (settings.hasApiKey() ? settings.getModel() : "Demo Mode")
+        String statusText = (settings.hasApiKey() ? settings.getModel() : "No API key — tap API & Settings")
                 + " · " + settings.getLanguage()
                 + (settings.isWebResearchEnabled() ? " · Web Research On" : "");
         connStatus.setText(statusText);
         connStatus.setTextSize(11.5f);
-        connStatus.setTextColor(settings.hasApiKey() ? palette.success : palette.textMuted);
+        connStatus.setTextColor(settings.hasApiKey() ? palette.success : palette.error);
         connStatus.setPadding(dp(2), dp(6), 0, 0);
         connStatus.setOnClickListener(v -> {
             currentScreen = SCREEN_SETTINGS;
@@ -440,11 +464,12 @@ public class MainActivity extends Activity {
         askActions.setGravity(Gravity.CENTER_VERTICAL);
         askActions.setPadding(0, dp(6), 0, 0);
 
-        TextView fileBtn = toolChip("+ File");
+        TextView fileBtn = toolChip("+ File / PDF");
         fileBtn.setOnClickListener(v -> {
             Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             pick.addCategory(Intent.CATEGORY_OPENABLE);
-            pick.setType("text/*");
+            pick.setType("*/*");
+            pick.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/pdf", "text/*"});
             try {
                 startActivityForResult(pick, REQ_PICK_FILE);
             } catch (Exception e) {
@@ -583,11 +608,9 @@ public class MainActivity extends Activity {
                 myCancel,
                 new TutorClient.StreamListener() {
                     @Override
-                    public void onMeta(String modelLabel, boolean isDemo) {
+                    public void onMeta(String modelLabel) {
                         runOnUiThread(() -> {
-                            boardMeta = TutorClient.modeLabel(currentMode)
-                                    + " · " + modelLabel
-                                    + (isDemo ? " (demo)" : "");
+                            boardMeta = TutorClient.modeLabel(currentMode) + " · " + modelLabel;
                             if (boardMetaView != null) boardMetaView.setText(boardMeta);
                         });
                     }
@@ -740,6 +763,10 @@ public class MainActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(16), dp(14), dp(16), dp(28));
 
+        final EditText baseUrlInput = styledEditText(settings.getBaseUrl(), "https://api.openai.com/v1", false);
+        final EditText modelInput = styledEditText(settings.getModel(), "gpt-4o-mini", false);
+        final EditText apiKeyInput = styledEditText(settings.getApiKey(), "sk-...", true);
+
         // --- Appearance & Dark Mode ---
         body.addView(sectionHeader("Appearance & Dark Mode"));
 
@@ -757,6 +784,9 @@ public class MainActivity extends Activity {
             btn.setPadding(dp(10), dp(10), dp(10), dp(10));
             styleToggleChip(btn, val.equals(selectedTheme[0]));
             btn.setOnClickListener(v -> {
+                settings.setBaseUrl(baseUrlInput.getText().toString());
+                settings.setApiKey(apiKeyInput.getText().toString());
+                settings.setModel(modelInput.getText().toString());
                 selectedTheme[0] = val;
                 settings.setThemeMode(val);
                 render();
@@ -800,10 +830,6 @@ public class MainActivity extends Activity {
 
         // --- AI Model API ---
         body.addView(sectionHeader("AI Model Connection (OpenAI-Compatible)"));
-
-        final EditText baseUrlInput = styledEditText(settings.getBaseUrl(), "https://api.openai.com/v1", false);
-        final EditText modelInput = styledEditText(settings.getModel(), "gpt-4o-mini", false);
-        final EditText apiKeyInput = styledEditText(settings.getApiKey(), "sk-... (leave blank for Demo Mode)", true);
 
         LinearLayout presets = new LinearLayout(this);
         presets.setOrientation(LinearLayout.HORIZONTAL);
@@ -885,6 +911,10 @@ public class MainActivity extends Activity {
             final String u = baseUrlInput.getText().toString();
             final String k = apiKeyInput.getText().toString();
             final String m = modelInput.getText().toString();
+            // Save API fields immediately so they are never lost
+            settings.setBaseUrl(u);
+            settings.setApiKey(k);
+            settings.setModel(m);
             io.execute(() -> {
                 String err = TutorClient.testConnection(u, k, m);
                 runOnUiThread(() -> {
@@ -1230,9 +1260,9 @@ public class MainActivity extends Activity {
                         try {
                             String text = TutorClient.fetchUrlText(raw);
                             runOnUiThread(() -> {
-                                attachedLabel = raw;
+                                attachedLabel = raw + " (" + text.length() + " chars)";
                                 attachedContent = text;
-                                Toast.makeText(this, "Attached URL notes", Toast.LENGTH_SHORT).show();
+                                Toast.makeText(this, "Attached URL (" + text.length() + " chars)", Toast.LENGTH_SHORT).show();
                                 render();
                             });
                         } catch (Exception e) {
