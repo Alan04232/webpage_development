@@ -169,7 +169,7 @@ public final class TutorClient {
                     .put("model", settings.getModel())
                     .put("stream", true)
                     .put("temperature", (double) settings.getTemperature())
-                    .put("max_tokens", 1200)
+                    .put("max_tokens", 2500)
                     .put("messages", messages);
 
             byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
@@ -285,6 +285,7 @@ public final class TutorClient {
         private final StringBuilder lineBuf = new StringBuilder();
         private final StringBuilder notesBuf = new StringBuilder();
         private boolean inNotes = false;
+        private boolean inThink = false;
 
         public LineParser(StreamListener listener) {
             this.listener = listener;
@@ -317,6 +318,25 @@ public final class TutorClient {
         private void processLine(String rawLine) {
             String line = rawLine.trim();
             if (line.isEmpty()) return;
+
+            // Filter <think>...</think> reasoning blocks emitted by thinking models
+            if (line.contains("<think>")) {
+                inThink = true;
+                if (line.contains("</think>")) {
+                    inThink = false;
+                    String after = line.substring(line.indexOf("</think>") + 8).trim();
+                    if (!after.isEmpty()) processLine(after);
+                }
+                return;
+            }
+            if (inThink) {
+                if (line.contains("</think>")) {
+                    inThink = false;
+                    String after = line.substring(line.indexOf("</think>") + 8).trim();
+                    if (!after.isEmpty()) processLine(after);
+                }
+                return;
+            }
 
             // Strip optional markdown bullet/bold around command prefixes
             String normalized = line.replaceFirst("^[-*]\\s+", "").replace("**", "").trim();

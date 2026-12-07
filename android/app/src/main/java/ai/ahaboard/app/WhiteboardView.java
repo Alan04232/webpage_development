@@ -58,12 +58,12 @@ public final class WhiteboardView extends View {
 
     public WhiteboardView(Context context) {
         super(context);
-        Typeface handTypeface = Typeface.create("cursive", Typeface.NORMAL);
-        if (handTypeface == null) {
-            handTypeface = Typeface.SERIF;
+        Typeface cleanHand = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        if (cleanHand == null) {
+            cleanHand = Typeface.SANS_SERIF;
         }
-        handPaint.setTypeface(handTypeface);
-        headerPaint.setTypeface(Typeface.create(handTypeface, Typeface.BOLD));
+        handPaint.setTypeface(cleanHand);
+        headerPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         labelPaint.setTypeface(Typeface.DEFAULT_BOLD);
 
         linePaint.setStyle(Paint.Style.STROKE);
@@ -77,7 +77,7 @@ public final class WhiteboardView extends View {
 
     public void applyTheme(ThemePalette p, float boardTextSp) {
         this.palette = p;
-        this.textSizeSp = boardTextSp + 1.5f;
+        this.textSizeSp = boardTextSp;
 
         dotPaint.setColor(p.border);
         dotPaint.setAlpha(110);

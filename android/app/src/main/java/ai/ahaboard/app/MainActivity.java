@@ -103,7 +103,14 @@ public class MainActivity extends Activity {
         root = new FrameLayout(this);
         setContentView(root);
         whiteboardView = new WhiteboardView(this);
-        tts = new TextToSpeech(this, status -> ttsReady = (status == TextToSpeech.SUCCESS));
+        tts = new TextToSpeech(this, status -> {
+            ttsReady = (status == TextToSpeech.SUCCESS);
+            if (ttsReady && tts != null) {
+                tts.setSpeechRate(0.92f);
+                tts.setPitch(1.0f);
+                applyTtsLanguage();
+            }
+        });
         render();
     }
 
@@ -650,7 +657,12 @@ public class MainActivity extends Activity {
                     @Override
                     public void onSpeak(String text) {
                         if (!settings.isAutoSpeakEnabled() || !ttsReady || tts == null) return;
-                        runOnUiThread(() -> tts.speak(text, TextToSpeech.QUEUE_ADD, null, "aha_step"));
+                        final String spoken = cleanForSpeech(text);
+                        if (spoken.isEmpty()) return;
+                        runOnUiThread(() -> {
+                            applyTtsLanguage();
+                            tts.speak(spoken, TextToSpeech.QUEUE_ADD, null, "aha_step");
+                        });
                     }
 
                     @Override
@@ -661,6 +673,8 @@ public class MainActivity extends Activity {
                             isStreaming = false;
                             currentPrompt = "";
                             if (promptInput != null) promptInput.setText("");
+                            boardMeta = TutorClient.modeLabel(currentMode) + " · " + settings.getModel() + " · Done";
+                            if (boardMetaView != null) boardMetaView.setText(boardMeta);
                             updateStreamingButton();
                         });
                     }
@@ -690,6 +704,36 @@ public class MainActivity extends Activity {
         if (startBtn != null) {
             startBtn.setText(isStreaming ? "Stop" : "Teach");
         }
+    }
+
+    private void applyTtsLanguage() {
+        if (!ttsReady || tts == null) return;
+        String lang = settings.getLanguage();
+        Locale loc = Locale.US;
+        if ("Chinese".equals(lang)) loc = Locale.SIMPLIFIED_CHINESE;
+        else if ("Spanish".equals(lang)) loc = new Locale("es", "ES");
+        else if ("French".equals(lang)) loc = Locale.FRENCH;
+        else if ("German".equals(lang)) loc = Locale.GERMAN;
+        else if ("Italian".equals(lang)) loc = Locale.ITALIAN;
+        else if ("Portuguese".equals(lang)) loc = new Locale("pt", "BR");
+        else if ("Japanese".equals(lang)) loc = Locale.JAPANESE;
+        else if ("Korean".equals(lang)) loc = Locale.KOREAN;
+        else if ("Malay".equals(lang)) loc = new Locale("ms", "MY");
+        tts.setLanguage(loc);
+    }
+
+    private static String cleanForSpeech(String text) {
+        if (text == null) return "";
+        return text.replace("->", " to ")
+                .replace("!=", " is not equal to ")
+                .replace("=", " equals ")
+                .replace("^2", " squared ")
+                .replace("^3", " cubed ")
+                .replace("|", ", ")
+                .replace("*", "")
+                .replace("_", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
     }
 
     // ------------------------------------------------------------ Voice Input
@@ -936,7 +980,7 @@ public class MainActivity extends Activity {
         body.addView(sectionHeader("Tutor, Research & Voice"));
 
         final CheckBox researchCheck = new CheckBox(this);
-        researchCheck.setText("Ground answers with Wikipedia & DuckDuckGo research");
+        researchCheck.setText("Ground answers with Wikipedia, DuckDuckGo & KTU Notes");
         researchCheck.setChecked(settings.isWebResearchEnabled());
         researchCheck.setTextColor(palette.text);
         researchCheck.setTextSize(13.5f);

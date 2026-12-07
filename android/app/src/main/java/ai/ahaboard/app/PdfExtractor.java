@@ -9,7 +9,8 @@ import java.util.regex.Pattern;
 import java.util.zip.Inflater;
 
 /**
- * Pure-SDK PDF text extractor supporting uncompressed and FlateDecode PDF streams.
+ * Pure-SDK PDF text extractor supporting uncompressed and FlateDecode PDF streams,
+ * with readability filtering to reject CID/binary font garbage.
  */
 public final class PdfExtractor {
 
@@ -19,13 +20,15 @@ public final class PdfExtractor {
             Pattern.compile("\\(([^()\\\\]*(?:\\\\.[^()\\\\]*)*)\\)\\s*(?:Tj|'|\\\")");
     private static final Pattern TJ_ARRAY_PATTERN =
             Pattern.compile("\\[(.*?)\\]\\s*TJ", Pattern.DOTALL);
+    private static final Pattern HEX_TEXT_PATTERN =
+            Pattern.compile("<([0-9A-Fa-f]{4,})>\\s*(?:Tj|'|\\\")");
 
     public static String extractText(InputStream in, int maxChars) throws IOException {
-        byte[] rawBytes = readBytes(in, 4 * 1024 * 1024); // cap at 4 MB
+        byte[] rawBytes = readBytes(in, 6 * 1024 * 1024); // cap at 6 MB
         String latin = new String(rawBytes, StandardCharsets.ISO_8859_1);
         StringBuilder out = new StringBuilder();
 
-        // 1. Check for text operators directly in uncompressed PDFs
+        // 1. Check uncompressed PDF text operators
         extractTextOperators(latin, out, maxChars);
 
         // 2. Decompress FlateDecode streams and extract text operators
@@ -43,7 +46,14 @@ public final class PdfExtractor {
             }
         }
 
-        String result = out.toString().replaceAll("[ \\t]+", " ").replaceAll("\\n{3,}", "\n\n").trim();
+        String result = out.toString()
+                .replaceAll("[ \\t]+", " ")
+                .replaceAll("\\n{3,}", "\n\n")
+                .trim();
+
+        if (!isReadableText(result)) {
+            return "";
+        }
         if (result.length() > maxChars) {
             result = result.substring(0, maxChars);
         }
@@ -54,7 +64,7 @@ public final class PdfExtractor {
         Matcher tj = TEXT_OP_PATTERN.matcher(pdfChunk);
         while (tj.find() && out.length() < maxChars) {
             String text = unescapePdfString(tj.group(1));
-            if (!text.trim().isEmpty()) {
+            if (isReadableToken(text)) {
                 out.append(text).append(" ");
             }
         }
@@ -68,10 +78,67 @@ public final class PdfExtractor {
                 line.append(unescapePdfString(part.group(1)));
             }
             String s = line.toString().trim();
-            if (!s.isEmpty()) {
+            if (isReadableToken(s)) {
                 out.append(s).append("\n");
             }
         }
+
+        Matcher hex = HEX_TEXT_PATTERN.matcher(pdfChunk);
+        while (hex.find() && out.length() < maxChars) {
+            String decoded = decodeHexPdfString(hex.group(1));
+            if (isReadableToken(decoded)) {
+                out.append(decoded).append(" ");
+            }
+        }
+    }
+
+    private static String decodeHexPdfString(String hex) {
+        try {
+            int len = hex.length();
+            byte[] bytes = new byte[len / 2];
+            for (int i = 0; i < bytes.length; i++) {
+                bytes[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+            }
+            if (bytes.length >= 2 && (bytes[0] & 0xFF) == 0xFE && (bytes[1] & 0xFF) == 0xFF) {
+                return new String(bytes, 2, bytes.length - 2, StandardCharsets.UTF_16BE);
+            }
+            return new String(bytes, StandardCharsets.ISO_8859_1);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static boolean isReadableToken(String s) {
+        if (s == null) return false;
+        String t = s.trim();
+        if (t.isEmpty()) return false;
+        int printable = 0;
+        for (int i = 0; i < t.length(); i++) {
+            char c = t.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == ' ' || c == '.' || c == ','
+                    || c == ':' || c == ';' || c == '-' || c == '+' || c == '='
+                    || c == '(' || c == ')' || c == '?' || c == '/' || c == '\n') {
+                printable++;
+            }
+        }
+        return printable >= t.length() * 0.6;
+    }
+
+    private static boolean isReadableText(String s) {
+        if (s == null || s.trim().length() < 4) return false;
+        int lettersOrDigits = 0;
+        int total = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!Character.isWhitespace(c)) {
+                total++;
+                if (Character.isLetterOrDigit(c)) {
+                    lettersOrDigits++;
+                }
+            }
+        }
+        return total > 0 && (lettersOrDigits * 100 / total) >= 45;
     }
 
     private static String unescapePdfString(String s) {
