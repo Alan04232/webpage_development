@@ -126,7 +126,7 @@ public final class PdfExtractor {
     }
 
     private static boolean isReadableText(String s) {
-        if (s == null || s.trim().length() < 4) return false;
+        if (s == null || s.trim().length() < 40) return false;
         int lettersOrDigits = 0;
         int total = 0;
         for (int i = 0; i < s.length(); i++) {
@@ -138,7 +138,17 @@ public final class PdfExtractor {
                 }
             }
         }
-        return total > 0 && (lettersOrDigits * 100 / total) >= 45;
+        if (total == 0 || (lettersOrDigits * 100 / total) < 50) return false;
+
+        // Require multiple real alphabetic words so short random CID/binary strings are rejected
+        int realWords = 0;
+        for (String tok : s.trim().split("\\s+")) {
+            if (tok.matches(".*[a-zA-Z]{2,}.*")) {
+                realWords++;
+                if (realWords >= 4) return true;
+            }
+        }
+        return false;
     }
 
     private static String unescapePdfString(String s) {

@@ -20,6 +20,7 @@ import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -106,7 +107,7 @@ public class MainActivity extends Activity {
         tts = new TextToSpeech(this, status -> {
             ttsReady = (status == TextToSpeech.SUCCESS);
             if (ttsReady && tts != null) {
-                tts.setSpeechRate(0.92f);
+                tts.setSpeechRate(0.98f);
                 tts.setPitch(1.0f);
                 applyTtsLanguage();
             }
@@ -387,6 +388,17 @@ public class MainActivity extends Activity {
         notesBtn.setVisibility(teacherNotes.isEmpty() ? View.GONE : View.VISIBLE);
         notesBtn.setOnClickListener(v -> showTextDialog("Teacher's Notes (Lesson Plan)", teacherNotes));
         boardHeader.addView(notesBtn);
+
+        TextView stopBtn = smallActionChip("⏹ Stop");
+        stopBtn.setTextColor(palette.error);
+        stopBtn.setOnClickListener(v -> {
+            cancelFlag.set(true);
+            isStreaming = false;
+            if (tts != null) tts.stop();
+            updateStreamingButton();
+            Toast.makeText(this, "Stopped", Toast.LENGTH_SHORT).show();
+        });
+        boardHeader.addView(stopBtn);
 
         TextView voiceToggle = smallActionChip(settings.isAutoSpeakEnabled() ? "🔊 Voice" : "🔇 Muted");
         voiceToggle.setOnClickListener(v -> {
@@ -720,17 +732,47 @@ public class MainActivity extends Activity {
         else if ("Korean".equals(lang)) loc = Locale.KOREAN;
         else if ("Malay".equals(lang)) loc = new Locale("ms", "MY");
         tts.setLanguage(loc);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            try {
+                Voice best = null;
+                int bestScore = -1;
+                if (tts.getVoices() != null) {
+                    for (Voice v : tts.getVoices()) {
+                        if (v.getLocale() != null
+                                && v.getLocale().getLanguage().equals(loc.getLanguage())) {
+                            int score = v.getQuality() - (v.isNetworkConnectionRequired() ? 50 : 0);
+                            if (v.getLocale().getCountry().equals(loc.getCountry())) {
+                                score += 100;
+                            }
+                            if (score > bestScore) {
+                                bestScore = score;
+                                best = v;
+                            }
+                        }
+                    }
+                }
+                if (best != null) {
+                    tts.setVoice(best);
+                }
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private static String cleanForSpeech(String text) {
         if (text == null) return "";
-        return text.replace("->", " to ")
+        return text.replace("https://", " ")
+                .replace("http://", " ")
+                .replace("->", " to ")
                 .replace("!=", " is not equal to ")
                 .replace("=", " equals ")
                 .replace("^2", " squared ")
                 .replace("^3", " cubed ")
                 .replace("|", ", ")
                 .replace("*", "")
+                .replace("`", "")
+                .replace("[", "")
+                .replace("]", "")
                 .replace("_", " ")
                 .replaceAll("\\s+", " ")
                 .trim();
