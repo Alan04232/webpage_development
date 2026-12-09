@@ -18,8 +18,8 @@ BT="$SDK/build-tools/34.0.0"
 ANDROID_JAR="$SDK/platforms/android-34/android.jar"
 
 OUT=build
-VERSION_NAME=1.3.0
-VERSION_CODE=5
+VERSION_NAME=1.3.1
+VERSION_CODE=6
 MIN_SDK=23
 TARGET_SDK=34
 
@@ -56,18 +56,21 @@ cp "$OUT/base.apk" "$OUT/unsigned.apk"
 "$BT/zipalign" -f -p 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 
 echo "==> sign"
-# Same debug key as adb/Gradle uses, so rebuilds install over the previous app.
-KEYSTORE="${ANDROID_DEBUG_KEYSTORE:-$HOME/.android/debug.keystore}"
+# Use a persistent release keystore when provided, otherwise fall back to debug.keystore.
+KEYSTORE="${ANDROID_KEYSTORE:-${ANDROID_DEBUG_KEYSTORE:-$HOME/.android/debug.keystore}}"
+KS_PASS="${ANDROID_KEYSTORE_PASS:-android}"
+KEY_PASS="${ANDROID_KEY_PASS:-android}"
+KEY_ALIAS="${ANDROID_KEY_ALIAS:-androiddebugkey}"
 mkdir -p "$(dirname "$KEYSTORE")"
 if [ ! -f "$KEYSTORE" ]; then
   "$JDK/bin/keytool" -genkeypair -keystore "$KEYSTORE" \
-    -storepass android -keypass android -alias androiddebugkey \
+    -storepass "$KS_PASS" -keypass "$KEY_PASS" -alias "$KEY_ALIAS" \
     -keyalg RSA -keysize 2048 -validity 10000 \
     -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
 fi
 "$BT/apksigner" sign \
-  --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android \
-  --ks-key-alias androiddebugkey \
+  --ks "$KEYSTORE" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" \
+  --ks-key-alias "$KEY_ALIAS" \
   --out ahaboard.apk "$OUT/aligned.apk"
 
 "$BT/apksigner" verify --print-certs ahaboard.apk

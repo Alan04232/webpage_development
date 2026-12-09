@@ -82,6 +82,10 @@ public final class AppUpdater {
             return new UpdateResult(false, 0, "", "", "",
                     "Enter an Update Manifest JSON URL first.");
         }
+        if (!urlText.startsWith("https://")) {
+            return new UpdateResult(false, 0, "", "", "",
+                    "Security Error: Update Manifest URL must use https://.");
+        }
         HttpURLConnection conn = null;
         try {
             // Bust GitHub raw CDN cache so newly pushed update.json is seen immediately
@@ -140,6 +144,10 @@ public final class AppUpdater {
     }
 
     public static void downloadAndPrepareInstall(Context context, String apkUrl, DownloadCallback callback) {
+        if (apkUrl == null || !apkUrl.trim().startsWith("https://")) {
+            callback.onError("Security Error: Update APK URL must use https://.");
+            return;
+        }
         HttpURLConnection conn = null;
         try {
             URL url = new URL(apkUrl);

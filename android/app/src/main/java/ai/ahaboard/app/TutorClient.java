@@ -120,7 +120,12 @@ public final class TutorClient {
 
         HttpURLConnection conn = null;
         try {
-            URL url = new URL(chatEndpoint(settings.getBaseUrl()));
+            String endpoint = chatEndpoint(settings.getBaseUrl());
+            if (!endpoint.startsWith("https://") && !isLocalHost(endpoint)) {
+                listener.onError("Security Error: Refusing to send API key over unencrypted http://. Use https://.");
+                return;
+            }
+            URL url = new URL(endpoint);
             conn = (HttpURLConnection) url.openConnection();
             conn.setInstanceFollowRedirects(true);
             conn.setRequestMethod("POST");
@@ -484,6 +489,14 @@ public final class TutorClient {
         } finally {
             if (conn != null) conn.disconnect();
         }
+    }
+
+    private static boolean isLocalHost(String url) {
+        String u = url.toLowerCase();
+        return u.startsWith("http://localhost")
+                || u.startsWith("http://127.0.0.1")
+                || u.startsWith("http://192.168.")
+                || u.startsWith("http://10.");
     }
 
     private static String extractApiError(String raw) {

@@ -36,6 +36,12 @@ public final class ApkFileProvider extends ContentProvider {
         if (getContext() == null) {
             throw new FileNotFoundException("No context");
         }
+        if (mode != null && !"r".equals(mode)) {
+            throw new SecurityException("Read-only provider");
+        }
+        if (uri == null || !UPDATE_FILE_NAME.equals(uri.getLastPathSegment())) {
+            throw new FileNotFoundException("Invalid update URI");
+        }
         File file = getUpdateFile(getContext());
         if (!file.exists()) {
             throw new FileNotFoundException("Update APK not found");
