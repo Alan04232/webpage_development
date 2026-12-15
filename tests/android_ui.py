@@ -32,7 +32,7 @@ def tap(node):
     adb('shell', 'input', 'tap', str((x+right)//2), str((y+bottom)//2))
 
 
-adb('install', '-r', 'android/ahaboard.apk')
+adb('install', '-r', '/tmp/previous.apk')
 adb('shell', 'wm', 'size', '1080x1920')
 adb('shell', 'wm', 'density', '420')
 adb('shell', 'am', 'start', '-W', '-n', 'ai.ahaboard.app/.MainActivity')
@@ -44,7 +44,15 @@ toggle = find('Check for updates on launch', True)
 assert toggle.get('checked') == 'true'
 tap(toggle)
 assert find('Check for updates on launch').get('checked') == 'false'
-tap(find('Check for Updates', True))
+find('Save Settings', True)
+tap(find('Save Settings'))
+# Exercise an in-place package upgrade and verify preferences survive it.
+adb('install', '-r', 'android/ahaboard.apk')
+adb('shell', 'am', 'start', '-W', '-n', 'ai.ahaboard.app/.MainActivity')
+tap(find('API & Settings'))
+find('Save Settings', True)
+assert find('Check for updates on launch').get('checked') == 'false'
+tap(find('Check for Updates'))
 find('latest version')
 tap(find('Save Settings', True))
 tap(find('API & Settings'))
