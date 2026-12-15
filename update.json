@@ -1,6 +1,6 @@
 {
-  "versionCode": 7,
-  "versionName": "1.3.2",
+  "versionCode": 8,
+  "versionName": "1.4.0",
   "apkUrl": "https://github.com/Alan04232/webpage_development/releases/latest/download/ahaboard.apk",
-  "notes": "Filtered out encoded/CID PDF noise strings, added Stop button on whiteboard header, and upgraded TTS voice quality."
+  "notes": "OpenRouter free model preset, safer API settings, and fixes for interrupted lessons and older Android devices."
 }

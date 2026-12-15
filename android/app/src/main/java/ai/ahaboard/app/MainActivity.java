@@ -381,7 +381,7 @@ public class MainActivity extends Activity {
 
         sourcesBtn = smallActionChip("Sources");
         sourcesBtn.setVisibility(lastSources.isEmpty() ? View.GONE : View.VISIBLE);
-        sourcesBtn.setOnClickListener(v -> showTextDialog("Verified Sources", String.join("\n• ", lastSources)));
+        sourcesBtn.setOnClickListener(v -> showTextDialog("Verified Sources", android.text.TextUtils.join("\n• ", lastSources)));
         boardHeader.addView(sourcesBtn);
 
         notesBtn = smallActionChip("Notes");
@@ -609,7 +609,7 @@ public class MainActivity extends Activity {
         if (!whiteboardView.isEmpty()) {
             whiteboardView.addDivider();
         }
-        boardMeta = TutorClient.modeLabel(currentMode) + " · researching…";
+        boardMeta = TutorClient.modeLabel(currentMode) + (settings.isWebResearchEnabled() ? " · researching…" : " · preparing…");
         if (boardMetaView != null) boardMetaView.setText(boardMeta);
         if (boardErrorView != null) boardErrorView.setVisibility(View.GONE);
         if (sourcesBtn != null) sourcesBtn.setVisibility(View.GONE);
@@ -618,27 +618,31 @@ public class MainActivity extends Activity {
 
         final List<TutorClient.ChatTurn> historySnapshot = new ArrayList<>(history);
 
+        final String lessonMode = currentMode;
+        final String lessonAttachment = attachedContent;
         io.execute(() -> TutorClient.streamLesson(
                 settings,
                 prompt,
-                currentMode,
-                attachedContent,
+                lessonMode,
+                lessonAttachment,
                 historySnapshot,
                 myCancel,
                 new TutorClient.StreamListener() {
                     @Override
                     public void onMeta(String modelLabel) {
                         runOnUiThread(() -> {
-                            boardMeta = TutorClient.modeLabel(currentMode) + " · " + modelLabel;
+                            if (myCancel.get()) return;
+                            boardMeta = TutorClient.modeLabel(lessonMode) + " · " + modelLabel;
                             if (boardMetaView != null) boardMetaView.setText(boardMeta);
                         });
                     }
 
                     @Override
                     public void onSources(List<String> sources) {
-                        lastSources.clear();
-                        lastSources.addAll(sources);
                         runOnUiThread(() -> {
+                            if (myCancel.get()) return;
+                            lastSources.clear();
+                            lastSources.addAll(sources);
                             if (sourcesBtn != null && !lastSources.isEmpty()) {
                                 sourcesBtn.setVisibility(View.VISIBLE);
                             }
@@ -647,8 +651,9 @@ public class MainActivity extends Activity {
 
                     @Override
                     public void onNotes(String notes) {
-                        teacherNotes = notes;
                         runOnUiThread(() -> {
+                            if (myCancel.get()) return;
+                            teacherNotes = notes;
                             if (notesBtn != null && !teacherNotes.isEmpty()) {
                                 notesBtn.setVisibility(View.VISIBLE);
                             }
@@ -658,6 +663,7 @@ public class MainActivity extends Activity {
                     @Override
                     public void onBoardCommand(int type, String payload) {
                         runOnUiThread(() -> {
+                            if (myCancel.get()) return;
                             if (type == WhiteboardView.TYPE_HEADER) whiteboardView.addHeader(payload);
                             else if (type == WhiteboardView.TYPE_GRAPH) whiteboardView.addGraph(payload);
                             else if (type == WhiteboardView.TYPE_DIAGRAM) whiteboardView.addDiagram(payload);
@@ -672,6 +678,7 @@ public class MainActivity extends Activity {
                         final String spoken = cleanForSpeech(text);
                         if (spoken.isEmpty()) return;
                         runOnUiThread(() -> {
+                            if (myCancel.get()) return;
                             applyTtsLanguage();
                             tts.speak(spoken, TextToSpeech.QUEUE_ADD, null, "aha_step");
                         });
@@ -679,13 +686,16 @@ public class MainActivity extends Activity {
 
                     @Override
                     public void onDone(String rawAssistantText) {
-                        history.add(new TutorClient.ChatTurn("user", prompt));
-                        history.add(new TutorClient.ChatTurn("assistant", rawAssistantText));
                         runOnUiThread(() -> {
+                            if (myCancel.get()) return;
+                            history.add(new TutorClient.ChatTurn("user", prompt));
+                            history.add(new TutorClient.ChatTurn("assistant", rawAssistantText));
                             isStreaming = false;
-                            currentPrompt = "";
-                            if (promptInput != null) promptInput.setText("");
-                            boardMeta = TutorClient.modeLabel(currentMode) + " · " + settings.getModel() + " · Done";
+                            if (promptInput != null && prompt.equals(promptInput.getText().toString().trim())) {
+                                currentPrompt = "";
+                                promptInput.setText("");
+                            }
+                            boardMeta = TutorClient.modeLabel(lessonMode) + " · " + settings.getModel() + " · Done";
                             if (boardMetaView != null) boardMetaView.setText(boardMeta);
                             updateStreamingButton();
                         });
@@ -693,8 +703,9 @@ public class MainActivity extends Activity {
 
                     @Override
                     public void onError(String message) {
-                        boardError = message;
                         runOnUiThread(() -> {
+                            if (myCancel.get()) return;
+                            boardError = message;
                             isStreaming = false;
                             if (boardErrorView != null) {
                                 boardErrorView.setText(message);
@@ -849,8 +860,8 @@ public class MainActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(16), dp(14), dp(16), dp(28));
 
-        final EditText baseUrlInput = styledEditText(settings.getBaseUrl(), "https://api.openai.com/v1", false);
-        final EditText modelInput = styledEditText(settings.getModel(), "gpt-4o-mini", false);
+        final EditText baseUrlInput = styledEditText(settings.getBaseUrl(), AppSettings.DEFAULT_BASE_URL, false);
+        final EditText modelInput = styledEditText(settings.getModel(), AppSettings.DEFAULT_MODEL, false);
         final EditText apiKeyInput = styledEditText(settings.getApiKey(), "sk-...", true);
 
         // --- Appearance & Dark Mode ---
@@ -921,7 +932,7 @@ public class MainActivity extends Activity {
         presets.setOrientation(LinearLayout.HORIZONTAL);
         String[][] presetList = {
                 {"OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"},
-                {"OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"},
+                {"OpenRouter", AppSettings.DEFAULT_BASE_URL, AppSettings.DEFAULT_MODEL},
                 {"Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"}
         };
         for (int i = 0; i < presetList.length; i++) {
@@ -937,6 +948,9 @@ public class MainActivity extends Activity {
             chip.setBackground(bg);
             chip.setPadding(dp(10), dp(7), dp(10), dp(7));
             chip.setOnClickListener(v -> {
+                if (!AppSettings.cleanBaseUrl(baseUrlInput.getText().toString()).equals(p[1])) {
+                    apiKeyInput.setText("");
+                }
                 baseUrlInput.setText(p[1]);
                 modelInput.setText(p[2]);
             });

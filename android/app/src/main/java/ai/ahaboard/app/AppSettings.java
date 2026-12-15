@@ -10,8 +10,8 @@ public final class AppSettings {
 
     private static final String PREFS = "ahaboard_settings";
 
-    public static final String DEFAULT_BASE_URL = "https://api.openai.com/v1";
-    public static final String DEFAULT_MODEL = "gpt-4o-mini";
+    public static final String DEFAULT_BASE_URL = "https://openrouter.ai/api/v1";
+    public static final String DEFAULT_MODEL = "openrouter/free";
     public static final String DEFAULT_LANGUAGE = "English";
     public static final String DEFAULT_THEME = "system";
     public static final String DEFAULT_FONT_SIZE = "medium";
@@ -120,7 +120,7 @@ public final class AppSettings {
     }
 
     public boolean isWebResearchEnabled() {
-        return prefs.getBoolean("web_research", true);
+        return prefs.getBoolean("web_research", false);
     }
 
     public void setWebResearchEnabled(boolean enabled) {
@@ -149,6 +149,8 @@ public final class AppSettings {
                 .putString("font_size", DEFAULT_FONT_SIZE)
                 .putFloat("temperature", DEFAULT_TEMPERATURE)
                 .putString("custom_prompt", "")
+                .putBoolean("web_research", false)
+                .putBoolean("auto_speak", true)
                 .putString("update_url", DEFAULT_UPDATE_URL)
                 .apply();
     }

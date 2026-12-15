@@ -121,13 +121,13 @@ public final class TutorClient {
         HttpURLConnection conn = null;
         try {
             String endpoint = chatEndpoint(settings.getBaseUrl());
-            if (!endpoint.startsWith("https://") && !isLocalHost(endpoint)) {
+            if (!endpoint.startsWith("https://")) {
                 listener.onError("Security Error: Refusing to send API key over unencrypted http://. Use https://.");
                 return;
             }
             URL url = new URL(endpoint);
             conn = (HttpURLConnection) url.openConnection();
-            conn.setInstanceFollowRedirects(true);
+            conn.setInstanceFollowRedirects(false);
             conn.setRequestMethod("POST");
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(60000);
@@ -201,7 +201,7 @@ public final class TutorClient {
                 String line;
                 while (!cancelled.get() && (line = reader.readLine()) != null) {
                     String trimmed = line.trim();
-                    if (trimmed.isEmpty()) continue;
+                    if (trimmed.isEmpty() || trimmed.startsWith(":")) continue;
 
                     if (trimmed.startsWith("data:")) {
                         String raw = trimmed.substring(5).trim();
@@ -404,8 +404,9 @@ public final class TutorClient {
         HttpURLConnection conn = null;
         try {
             URL url = new URL(chatEndpoint(baseUrl));
+            if (!"https".equals(url.getProtocol())) return "Use HTTPS for your API endpoint.";
             conn = (HttpURLConnection) url.openConnection();
-            conn.setInstanceFollowRedirects(true);
+            conn.setInstanceFollowRedirects(false);
             conn.setRequestMethod("POST");
             conn.setConnectTimeout(12000);
             conn.setReadTimeout(20000);
@@ -489,14 +490,6 @@ public final class TutorClient {
         } finally {
             if (conn != null) conn.disconnect();
         }
-    }
-
-    private static boolean isLocalHost(String url) {
-        String u = url.toLowerCase();
-        return u.startsWith("http://localhost")
-                || u.startsWith("http://127.0.0.1")
-                || u.startsWith("http://192.168.")
-                || u.startsWith("http://10.");
     }
 
     private static String extractApiError(String raw) {
