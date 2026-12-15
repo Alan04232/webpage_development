@@ -26,8 +26,10 @@ jobs:
           sudo chmod 666 /dev/kvm
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" "platforms;android-34"
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          cp -r android /tmp/previous
-          sed -i 's/^VERSION_CODE=.*/VERSION_CODE=8/;s/^VERSION_NAME=.*/VERSION_NAME=1.4.0/' /tmp/previous/build-apk.sh
+          # Install the actual 1.4.1 code with the same ephemeral test key as the new build.
+          git fetch --depth=1 origin 747970e6729873984f40c4b965c3871a903f10b0
+          mkdir /tmp/previous
+          git archive FETCH_HEAD:android | tar -x -C /tmp/previous
           bash /tmp/previous/build-apk.sh
           mv /tmp/previous/ahaboard.apk /tmp/previous.apk
           bash android/build-apk.sh

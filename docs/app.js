@@ -113,6 +113,14 @@ function grid(parent,rows) {
   });
 }
 function flow(parent,labels) {
+  if (labels[0]==='Lesson path') {
+    const map=append(parent,'div','');
+    map.className='flow concept';
+    append(map,'strong','Lesson map');
+    const branches=append(map,'div','');
+    labels.slice(1).forEach(label=>append(branches,'span',label));
+    return;
+  }
   const diagram=append(parent,'div','');
   diagram.className='flow';
   labels.forEach((label,j)=>{
@@ -165,7 +173,7 @@ function draw(i,view='step') {
     if (diagram) flow(board,diagram);
     grid(board,[['Concept','Remember'],...turn.map(t=>[t[0],t[2]||t[1]])]);
     const comparison=turn.find(t=>t[4]?.length)?.[4];
-    if (comparison) grid(board,comparison);
+    if (comparison && comparison[0]?.[0]!=='Review') grid(board,comparison);
   } else if (view==='full') {
     turn.forEach(item=>section(board,item));
   } else section(board,step);
@@ -199,6 +207,9 @@ $('home').onclick = $('back').onclick = () => {
   cancel();
   stopVoice();
   steps = [];
+  $('history').replaceChildren();
+  $('board').replaceChildren();
+  $('asked').textContent='';
   prompt.value = '';
   placeholder();
   $('intro').hidden = $('examples').hidden = false;
@@ -231,6 +242,7 @@ dialog.onclose = () => {
 
 function parseLesson(text) {
   if (!text?.trim()) throw Error('Empty response. Try again or select a different model.');
+  if (text.length>64000) throw Error('Response too large. Try a narrower question.');
   const clean = text.replace(/<think>[\s\S]*?(?:<\/think>|$)/gi,'').trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi,'');
   let parsed;
   try { parsed = JSON.parse(clean); }
@@ -239,7 +251,8 @@ function parseLesson(text) {
     if (!clean) throw Error('No answer returned. Try another model.');
     const rows=clean.split('\n').filter(l=>/^\s*\|.*\|\s*$/.test(l)&&!/^[-:| ]+$/.test(l)).map(l=>l.trim().slice(1,-1).split('|').map(t=>t.trim()));
     const path=clean.split('\n').find(l=>l.length<140 && /->|→/.test(l));
-    return [['Explanation',clean,'',path?.split(/->|→/).slice(0,5),rows.slice(0,7)]];
+    const body=clean.split('\n').filter(l=>!/^\s*\|.*\|\s*$/.test(l) && l!==path).join('\n');
+    return completeVisuals([['Explanation',body,'',path?.split(/->|→/).slice(0,5)||[],rows.slice(0,7)]]);
   }
   const items = parsed?.steps;
   if (!Array.isArray(items) || !items.length || !items.every(s => typeof s?.explanation === 'string' && s.explanation.trim()))
@@ -251,6 +264,21 @@ function parseLesson(text) {
     return [String(s.title||'Explanation'),s.explanation,String(s.note||''),
       Array.isArray(nodes)?nodes.filter(x=>typeof x==='string').slice(0,5):[],rows];
   });
+  return completeVisuals(answer);
+}
+
+function completeVisuals(answer) {
+  if (answer.length===1) {
+    const first=answer[0];
+    const points=first[1].split(/\n+|(?<=[.!?])\s+/).map(s=>s.trim()).filter(s=>s.length>8).slice(0,4);
+    if (points.length>=3) {
+      const terms=points.map(s=>s.match(/^.{2,36}?(?= is | means | refers to |: | — )/i)?.[0]);
+      if (first[3].length<2 && terms.filter(Boolean).length>=2)
+        first[3]=['Lesson path',...terms.filter(Boolean)];
+      if (first[4].length<2)
+        first[4]=[['Review','Key idea'],...points.map((p,i)=>[terms[i]||String(i+1),p])];
+    }
+  }
   if (answer.length>1 && !answer.some(s=>s[3].length>=2)) {
     answer[0][3]=answer.slice(0,5).map(s=>s[0]);
     answer[0][3].unshift('Lesson path');
@@ -284,7 +312,8 @@ $('composer').onsubmit = async event => {
     'Coach with one hint and a guiding question. Do not give the final answer.',
     'Make a one-minute recap of at most 150 words with key definitions, a diagram, comparison table, pitfall and self-test.'
   ][mode];
-  const context = steps.slice(-8).map(step => ({question:step.question?.slice(0,1000),board:step.slice(0,3)}));
+  const context = steps.slice(-8).map(step => ({question:step.question?.slice(0,1000),
+    board:step.slice(0,3).map(field=>String(field||'').slice(0,1500))}));
   try {
     const online=$('online').checked;
     if (online) statusLine.textContent='Looking up sources…';

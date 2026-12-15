@@ -43,6 +43,56 @@ with sync_playwright() as api:
     assert len(json.loads(calls[1]['messages'][1]['content'])['recentBoard']) == 1
     p.evaluate("() => {\n   document.getElementById('teach').click();\n   document.getElementById('teach').click();\n }")
     assert p.inner_text('#teach') == 'Teach me'
+    p.click('#back')
+    p.set_viewport_size({'width': 375, 'height': 810})
+
+    def library(route):
+        assert 'authorization' not in route.request.headers
+        route.fulfill(json=[
+            {'title': 'CST201 Notes', 'url': 'https://ktunotes.in/cst201-notes/'},
+            {'title': 'Invalid Notes', 'url': 'https://example.com/'}
+        ])
+
+    p.route('https://ktunotes.in/**', library)
+    p.click('#browse')
+    p.fill('#course', 'CST201')
+    p.click('#find button')
+    expect(p.locator('#results a')).to_have_count(2)
+    expect(p.locator('#results a').first).to_have_attribute('href','https://ktuspecial.in/pyq/cst201/')
+    p.click('#dismiss')
+    p.unroute('https://openrouter.ai/**')
+    requests = []
+
+    def lesson(route):
+        requests.append(route.request.post_data_json)
+        # Simulate a model omitting the requested visuals.
+        content = {'steps': [
+            {'title':'Push','explanation':'Add an item to the stack.'},
+            {'title':'Pop','explanation':'Remove the most recent item.'}
+        ]}
+        route.fulfill(json={'choices':[{'message':{'content':json.dumps(content)}}]})
+
+    p.route('https://openrouter.ai/**', lesson)
+    p.check('#online')
+    p.locator('#modes button').nth(3).click()
+    p.fill('#question','CST201')
+    p.click('#teach')
+    expect(p.locator('#board table')).to_be_visible()
+    expect(p.locator('#board .flow')).to_contain_text('Push')
+    data = json.loads(requests[0]['messages'][1]['content'])
+    assert 'CST201 Notes' in data['records'][1]['title']
+    p.click('#board summary')
+    expect(p.locator('#board .sources a')).to_have_count(2)
+    p.click('#recap')
+    expect(p.locator('#board h2')).to_have_text('Quick revision')
+    assert p.evaluate('document.documentElement.scrollWidth') == 375
+    p.click('#settings')
+    p.click('button[value=forget]')
+    p.fill('#question','test')
+    p.click('#teach')
+    expect(p.locator('#config')).to_be_visible()
+    expect(p.locator('#key')).to_have_value('')
+    assert p.evaluate('localStorage.length + sessionStorage.length') == 0
     assert not errors, errors
     b.close()
     print('PASS')

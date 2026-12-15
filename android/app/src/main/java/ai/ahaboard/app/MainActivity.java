@@ -410,8 +410,8 @@ public class MainActivity extends Activity {
         boardMetaView.setTextSize(12);
         boardMetaView.setTypeface(Typeface.DEFAULT_BOLD);
         boardMetaView.setTextColor(palette.textMuted);
-        boardHeader.addView(boardMetaView, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        boardMetaView.setMaxWidth(dp(150));
+        boardHeader.addView(boardMetaView);
 
         sourcesBtn = smallActionChip("Sources");
         sourcesBtn.setVisibility(lastSources.isEmpty() ? View.GONE : View.VISIBLE);
@@ -1381,14 +1381,16 @@ public class MainActivity extends Activity {
             currentScreen = SCREEN_BOARD;
             render();
             if (!whiteboardView.isEmpty()) whiteboardView.addDivider();
+            int sampleTop = whiteboardView.isEmpty()?0:whiteboardView.getHeight();
+            boardScrollView.post(() -> boardScrollView.scrollTo(0,sampleTop));
             whiteboardView.addHeader("How a stack works");
             whiteboardView.addWrite("Think of a stack of plates. The last plate you add is the first one you can take off. This is called last in, first out (LIFO).");
             whiteboardView.addDiagram("Start empty [] -> Push 4  [4] -> Push 9  [4, 9] -> Pop returns 9  [4]");
             whiteboardView.addTable("Operation | Effect ; Push | Add a new top item ; Peek | Read the top without removing it ; Pop | Remove and return the top item");
             whiteboardView.addWrite("Quick check: after pushing 6 onto [4], what will two consecutive pops return?");
             history.add(new TutorClient.ChatTurn("user", "Explain stacks."));
-            history.add(new TutorClient.ChatTurn("assistant",whiteboardView.exportPlainText().substring(
-                    whiteboardView.exportPlainText().lastIndexOf("How a stack works"))));
+            String board = whiteboardView.exportPlainText();
+            history.add(new TutorClient.ChatTurn("assistant",board.substring(board.lastIndexOf("How a stack works"))));
             boardMeta = "Sample lesson";
             boardMetaView.setText(boardMeta);
         });
@@ -1460,7 +1462,7 @@ public class MainActivity extends Activity {
         enabled.setChecked(settings.isWebResearchEnabled());
         box.addView(enabled);
         new AlertDialog.Builder(this).setTitle("Find notes & papers")
-                .setMessage("Search sends topic keywords to Wikipedia and Crossref (IEEE and Nature). Include KTU or a course code for notes and past papers. No API key needed for lookup.")
+                .setMessage("Search sends topic keywords to Wikipedia and Crossref (IEEE and Nature). This lookup also searches KTU Notes. Enter a course code for past papers. No API key needed for lookup.")
                 .setView(box).setNegativeButton("Cancel",null)
                 .setNeutralButton("Save", (d,w) -> settings.setWebResearchEnabled(enabled.isChecked()))
                 .setPositiveButton("Search", (d,w) -> {
@@ -1469,7 +1471,7 @@ public class MainActivity extends Activity {
                     if (term.isEmpty()) { showResults(new ArrayList<>()); return; }
                     Toast.makeText(this,"Looking up sources…",Toast.LENGTH_SHORT).show();
                     io.execute(() -> {
-                        ResearchClient.ResearchResult r=ResearchClient.gather(term);
+                        ResearchClient.ResearchResult r=ResearchClient.gather(term,true);
                         runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) showResults(r.sources); });
                     });
                 }).show();

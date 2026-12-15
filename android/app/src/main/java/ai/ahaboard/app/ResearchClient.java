@@ -101,6 +101,10 @@ public final class ResearchClient {
     }
 
     public static ResearchResult gather(String query) {
+        return gather(query, false);
+    }
+
+    public static ResearchResult gather(String query, boolean includeNotes) {
         ResearchResult result = new ResearchResult();
         Matcher match = CODE.matcher(query);
         String id = match.find() ? match.group().replaceAll("[- ]","").toUpperCase(Locale.ROOT) : "";
@@ -110,7 +114,7 @@ public final class ResearchClient {
             String q = URLEncoder.encode(subject,"UTF-8");
             List<Callable<List<String[]>>> tasks = new ArrayList<>();
             if (!id.isEmpty()) tasks.add(() -> papers(id));
-            if (!id.isEmpty() || query.matches("(?is).*\\b(ktu|pyqs?)\\b.*"))
+            if (includeNotes || !id.isEmpty() || query.matches("(?is).*\\b(ktu|pyqs?)\\b.*"))
                 tasks.add(() -> notes(id.isEmpty()?q:id));
             String academic = CODE.matcher(subject).replaceAll("").trim();
             if (academic.length()>=3) {

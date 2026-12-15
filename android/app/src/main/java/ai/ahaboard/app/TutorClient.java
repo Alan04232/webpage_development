@@ -188,7 +188,7 @@ public final class TutorClient {
 
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) {
-                String detail = extractApiError(readAll(conn.getErrorStream()));
+                String detail = extractApiError(readAll(conn.getErrorStream())).replace(credential, "[redacted]");
                 listener.onError("System Error: API responded HTTP " + code
                         + (detail.isEmpty() ? "" : " (" + detail + ")"));
                 return;
@@ -215,7 +215,7 @@ public final class TutorClient {
                         try {
                             JSONObject json = new JSONObject(raw);
                             if (json.has("error")) {
-                                listener.onError("System Error: " + extractApiError(raw));
+                                listener.onError("System Error: " + extractApiError(raw).replace(credential, "[redacted]"));
                                 return;
                             }
                             JSONArray choices = json.optJSONArray("choices");
@@ -251,7 +251,7 @@ public final class TutorClient {
                 try {
                     JSONObject json = new JSONObject(plain);
                     if (json.has("error")) {
-                        listener.onError("System Error: " + extractApiError(plain));
+                        listener.onError("System Error: " + extractApiError(plain).replace(credential, "[redacted]"));
                         return;
                     }
                     JSONArray choices = json.optJSONArray("choices");
@@ -319,8 +319,11 @@ public final class TutorClient {
         }
 
         private void remember(String line) {
-            if (points.size()<4 && line.length()>6 && !line.endsWith("?"))
-                points.add(line.substring(0, Math.min(180, line.length())).replace('|','/').replace(';',','));
+            for (String point : line.split("(?<=[.!?])\\s+",5)) {
+                if (points.size()>=4) break;
+                if (point.length()>6 && !point.endsWith("?"))
+                    points.add(point.substring(0, Math.min(180, point.length())).replace('|','/').replace(';',','));
+            }
         }
 
 
@@ -354,7 +357,10 @@ public final class TutorClient {
             // Recover useful study aids when a model ignores the visual format.
             if (!visual && headings.size()<2 && points.size()>=2) {
                 headings.clear();
-                for (String point : points) headings.add(point.split("[:.!?]",2)[0]);
+                for (String point : points) {
+                    String label=point.split(": | is | means | refers to ",2)[0].trim();
+                    if (!label.isEmpty()) headings.add(label);
+                }
             }
             if (!visual && headings.size() >= 2) {
                 listener.onBoardCommand(WhiteboardView.TYPE_HEADER, "Lesson path");
@@ -499,11 +505,11 @@ public final class TutorClient {
             if (code >= 200 && code < 300) {
                 String resp = readAll(conn.getInputStream());
                 if (resp.contains("\"error\"")) {
-                    return extractApiError(resp);
+                    return extractApiError(resp).replace(apiKey.trim(), "[redacted]");
                 }
                 return null;
             }
-            String detail = extractApiError(readAll(conn.getErrorStream()));
+            String detail = extractApiError(readAll(conn.getErrorStream())).replace(apiKey.trim(), "[redacted]");
             return "HTTP " + code + (detail.isEmpty() ? "" : ": " + detail);
         } catch (Exception e) {
             return e.getMessage() != null ? e.getMessage() : "Connection failed";
