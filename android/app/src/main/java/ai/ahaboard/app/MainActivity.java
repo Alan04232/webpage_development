@@ -113,7 +113,30 @@ public class MainActivity extends Activity {
             }
         });
         render();
+        if (settings.updateCheckDue()) {
+            // A slow update server must not block teaching or file imports.
+            new Thread(() -> {
+                AppUpdater.UpdateResult result = AppUpdater.checkForUpdate(this, settings.getUpdateUrl());
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || result.error != null) return;
+                    settings.markUpdateChecked();
+                    if (!result.hasUpdate || !settings.checkOnStartup()
+                            || currentScreen != SCREEN_BOARD || isStreaming) return;
+                    new AlertDialog.Builder(this)
+                            .setTitle("AhaBoard " + result.remoteName + " available")
+                            .setMessage(result.notes)
+                            .setNegativeButton("Later", null)
+                            .setPositiveButton("View update", (d, which) -> {
+                                showUpdate = true;
+                                currentScreen = SCREEN_SETTINGS;
+                                render();
+                            }).show();
+                });
+            }, "update-check").start();
+        }
     }
+
+    private boolean showUpdate;
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -1108,6 +1131,12 @@ public class MainActivity extends Activity {
         versionInfo.setTextColor(palette.textMuted);
         versionInfo.setPadding(0, 0, 0, dp(6));
         body.addView(versionInfo);
+        CheckBox autoUpdate = new CheckBox(this);
+        autoUpdate.setText("Check for updates on launch (once a day)");
+        autoUpdate.setTextColor(palette.text);
+        autoUpdate.setChecked(settings.checkOnStartup());
+        autoUpdate.setOnCheckedChangeListener((button, enabled) -> settings.setCheckOnStartup(enabled));
+        body.addView(autoUpdate);
 
         body.addView(fieldLabel("Update Manifest URL (JSON)"));
         final EditText updateUrlInput = styledEditText(
@@ -1155,8 +1184,9 @@ public class MainActivity extends Activity {
             updateStatus.setTextColor(palette.textMuted);
             updateStatus.setText("Checking for updates…");
             io.execute(() -> {
-                AppUpdater.UpdateResult res = AppUpdater.checkForUpdate(MainActivity.this, url);
+                AppUpdater.UpdateResult res = AppUpdater.checkForUpdate(MainActivity.this, settings.getUpdateUrl());
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     checkUpdateBtn.setEnabled(true);
                     if (res.error != null) {
                         updateStatus.setTextColor(palette.error);
@@ -1169,11 +1199,23 @@ public class MainActivity extends Activity {
                         updateStatus.setText(msg);
                         installUpdateBtn.setVisibility(View.VISIBLE);
                         installUpdateBtn.setOnClickListener(iv -> {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                                    && !getPackageManager().canRequestPackageInstalls()) {
+                                updateStatus.setText("Allow installs from AhaBoard, then tap Download & Install Update again.");
+                                try {
+                                    startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                            Uri.parse("package:" + getPackageName())));
+                                } catch (android.content.ActivityNotFoundException ex) {
+                                    updateStatus.setText("Allow installs from AhaBoard in Android Settings.");
+                                }
+                                return;
+                            }
+                            checkUpdateBtn.setEnabled(false);
                             installUpdateBtn.setEnabled(false);
                             installUpdateBtn.setText("Downloading…");
                             io.execute(() -> AppUpdater.downloadAndPrepareInstall(
                                     MainActivity.this,
-                                    res.apkUrl,
+                                    res,
                                     new AppUpdater.DownloadCallback() {
                                         @Override
                                         public void onProgress(int percent) {
@@ -1183,21 +1225,12 @@ public class MainActivity extends Activity {
                                         @Override
                                         public void onReady(Intent installIntent) {
                                             runOnUiThread(() -> {
+                                                if (isFinishing() || isDestroyed()) return;
+                                                checkUpdateBtn.setEnabled(true);
                                                 installUpdateBtn.setEnabled(true);
                                                 installUpdateBtn.setText("Download & Install Update");
                                                 try {
-                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                                                            && !getPackageManager().canRequestPackageInstalls()) {
-                                                        Toast.makeText(MainActivity.this,
-                                                                "Allow 'Install unknown apps' for AhaBoard, then tap Install again.",
-                                                                Toast.LENGTH_LONG).show();
-                                                        Intent perm = new Intent(
-                                                                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                                                Uri.parse("package:" + getPackageName()));
-                                                        startActivity(perm);
-                                                    } else {
-                                                        startActivity(installIntent);
-                                                    }
+                                                    startActivity(installIntent);
                                                 } catch (Exception ex) {
                                                     updateStatus.setTextColor(palette.error);
                                                     updateStatus.setText("Could not launch installer: " + ex.getMessage());
@@ -1207,6 +1240,8 @@ public class MainActivity extends Activity {
                                         @Override
                                         public void onError(String message) {
                                             runOnUiThread(() -> {
+                                                if (isFinishing() || isDestroyed()) return;
+                                                checkUpdateBtn.setEnabled(true);
                                                 installUpdateBtn.setEnabled(true);
                                                 installUpdateBtn.setText("Download & Install Update");
                                                 updateStatus.setTextColor(palette.error);
@@ -1227,6 +1262,13 @@ public class MainActivity extends Activity {
         body.addView(checkUpdateBtn, ulp);
         body.addView(updateStatus);
         body.addView(installUpdateBtn, iulp);
+        if (showUpdate) {
+            showUpdate = false;
+            scroll.post(() -> {
+                scroll.scrollTo(0, versionInfo.getTop());
+                checkUpdateBtn.performClick();
+            });
+        }
 
         // Save button
         Button saveBtn = new Button(this);

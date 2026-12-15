@@ -18,8 +18,8 @@ BT="$SDK/build-tools/34.0.0"
 ANDROID_JAR="$SDK/platforms/android-34/android.jar"
 
 OUT=build
-VERSION_NAME=1.4.0
-VERSION_CODE=8
+VERSION_NAME=1.4.1
+VERSION_CODE=9
 MIN_SDK=23
 TARGET_SDK=34
 

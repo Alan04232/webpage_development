@@ -107,6 +107,23 @@ public final class AppSettings {
         prefs.edit().putString("custom_prompt", value == null ? "" : value.trim()).apply();
     }
 
+    public boolean checkOnStartup() {
+        return prefs.getBoolean("check_updates", true);
+    }
+
+    public void setCheckOnStartup(boolean enabled) {
+        prefs.edit().putBoolean("check_updates", enabled).apply();
+    }
+
+    public boolean updateCheckDue() {
+        long elapsed = System.currentTimeMillis() - prefs.getLong("last_check", 0);
+        return checkOnStartup() && (elapsed < 0 || elapsed >= 86400000L);
+    }
+
+    public void markUpdateChecked() {
+        prefs.edit().putLong("last_check", System.currentTimeMillis()).apply();
+    }
+
     public String getUpdateUrl() {
         String v = prefs.getString("update_url", DEFAULT_UPDATE_URL);
         if (v == null || v.trim().isEmpty() || v.contains("/releases/update.json")) {
@@ -149,6 +166,8 @@ public final class AppSettings {
                 .putString("font_size", DEFAULT_FONT_SIZE)
                 .putFloat("temperature", DEFAULT_TEMPERATURE)
                 .putString("custom_prompt", "")
+                .putBoolean("check_updates", true)
+                .remove("last_check")
                 .putBoolean("web_research", false)
                 .putBoolean("auto_speak", true)
                 .putString("update_url", DEFAULT_UPDATE_URL)

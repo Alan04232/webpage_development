@@ -125,9 +125,9 @@ public final class AppUpdater {
             String apkUrl = json.optString("apkUrl", "").trim();
             String notes = json.optString("notes", "").trim();
 
-            if (remoteCode <= 0 || apkUrl.isEmpty()) {
+            if (remoteCode <= 0 || !apkUrl.startsWith("https://")) {
                 return new UpdateResult(false, 0, "", "", "",
-                        "Invalid manifest JSON (requires versionCode and apkUrl).");
+                        "Invalid manifest JSON (requires versionCode and an HTTPS apkUrl).");
             }
 
             int currentCode = getCurrentVersionCode(context);
@@ -143,7 +143,24 @@ public final class AppUpdater {
         }
     }
 
-    public static void downloadAndPrepareInstall(Context context, String apkUrl, DownloadCallback callback) {
+    @SuppressWarnings("deprecation")
+    private static void verifyUpdate(Context context, File file, int expectedCode) throws Exception {
+        android.content.pm.PackageManager pm = context.getPackageManager();
+        int flags = android.content.pm.PackageManager.GET_SIGNATURES;
+        PackageInfo candidate = pm.getPackageArchiveInfo(file.getPath(), flags);
+        PackageInfo installed = pm.getPackageInfo(context.getPackageName(), flags);
+        if (candidate == null || !installed.packageName.equals(candidate.packageName)
+                || candidate.versionCode != expectedCode || expectedCode <= installed.versionCode) {
+            throw new java.io.IOException("This APK does not match the advertised app and version.");
+        }
+        if (candidate.signatures == null || candidate.signatures.length == 0
+                || !java.util.Arrays.equals(candidate.signatures, installed.signatures)) {
+            throw new java.io.IOException("Signing certificate mismatch. This update cannot be installed safely.");
+        }
+    }
+
+    public static void downloadAndPrepareInstall(Context context, UpdateResult update, DownloadCallback callback) {
+        String apkUrl = update.apkUrl;
         if (apkUrl == null || !apkUrl.trim().startsWith("https://")) {
             callback.onError("Security Error: Update APK URL must use https://.");
             return;
@@ -165,20 +182,30 @@ public final class AppUpdater {
             }
 
             int total = conn.getContentLength();
-            File outFile = ApkFileProvider.getUpdateFile(context);
-            byte[] buf = new byte[8192];
-            long downloaded = 0;
+            File outFile = File.createTempFile("download-", ".apk", context.getCacheDir());
+            try {
+                byte[] buf = new byte[8192];
+                long downloaded = 0;
 
-            try (InputStream in = conn.getInputStream();
-                 FileOutputStream out = new FileOutputStream(outFile)) {
-                int read;
-                while ((read = in.read(buf)) != -1) {
-                    out.write(buf, 0, read);
-                    downloaded += read;
-                    if (total > 0) {
-                        callback.onProgress((int) ((downloaded * 100L) / total));
+                try (InputStream in = conn.getInputStream();
+                     FileOutputStream out = new FileOutputStream(outFile)) {
+                    int read;
+                    while ((read = in.read(buf)) != -1) {
+                        if (downloaded + read > 64L * 1024 * 1024) throw new java.io.IOException("APK exceeds 64 MB.");
+                        out.write(buf, 0, read);
+                        downloaded += read;
+                        if (total > 0) {
+                            callback.onProgress((int) ((downloaded * 100L) / total));
+                        }
                     }
                 }
+
+                verifyUpdate(context, outFile, update.remoteCode);
+                if (!outFile.renameTo(ApkFileProvider.getUpdateFile(context))) {
+                    throw new java.io.IOException("Could not save the update.");
+                }
+            } finally {
+                outFile.delete();
             }
 
             Uri apkUri = ApkFileProvider.getUpdateUri();

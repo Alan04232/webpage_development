@@ -1,6 +1,6 @@
 {
-  "versionCode": 8,
-  "versionName": "1.4.0",
-  "apkUrl": "https://github.com/Alan04232/webpage_development/releases/latest/download/ahaboard.apk",
-  "notes": "OpenRouter free model preset, safer API settings, and fixes for interrupted lessons and older Android devices."
+  "versionCode": 9,
+  "versionName": "1.4.1",
+  "apkUrl": "https://github.com/Alan04232/webpage_development/releases/download/v1.4.1/ahaboard.apk",
+  "notes": "Daily update checks, verified APK downloads and OpenRouter tutoring. Builds from v1.3.2 and earlier have a different signing key and require a fresh install. Save your settings first."
 }
