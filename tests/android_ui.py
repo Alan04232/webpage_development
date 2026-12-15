@@ -17,6 +17,11 @@ def screen():
 def find(text, scroll=False):
     for attempt in range(9):
         nodes = screen()
+        # A previous-version install can get the real update prompt on launch.
+        later = next((node for node in nodes if node.get('text', '').lower() == 'later'), None)
+        if later is not None:
+            tap(later)
+            continue
         for node in nodes:
             if text in node.get('text', ''):
                 return node

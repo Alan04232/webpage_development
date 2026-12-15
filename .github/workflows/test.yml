@@ -1,5 +1,8 @@
 name: Tutor tests
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches-ignore: ["signed/**"]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

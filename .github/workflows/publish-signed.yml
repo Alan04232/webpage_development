@@ -1,0 +1,27 @@
+name: Publish locally signed APK
+on:
+  push:
+    branches: ['signed/v*']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Verify release and publish to GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The signed branch adds only the prebuilt APK to a tested commit.
+          test "$(git diff --name-only HEAD^ HEAD)" = "android/ahaboard.apk"
+          tag="v$(jq -r .versionName update.json)"
+          test "$GITHUB_REF_NAME" = "signed/$tag"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          bash android/check-release.sh
+          gh release create "$tag" android/ahaboard.apk update.json \
+            --target "$(git rev-parse HEAD^)" --title "AhaBoard $tag" \
+            --notes "$(jq -r .notes update.json)" --latest
