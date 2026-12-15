@@ -7,7 +7,7 @@ with sync_playwright() as api:
     b = api.chromium.launch(executable_path=shutil.which('chromium'))
     p = b.new_page(viewport={'width': 1366, 'height': 850})
     errors = []
-    p.on('pageerror', errors.append)
+    p.on('pageerror', lambda error: errors.append(error))
     p.route('http://localhost:3000/docs/**', lambda r: r.fulfill(path=site / r.request.url.split('/')[-1]))
     p.goto('http://localhost:3000/docs/index.html')
     for w, h in [(1366, 850), (390, 844), (320, 660), (768, 900), (1080, 800)]:
