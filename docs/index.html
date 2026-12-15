@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#fbfaf5">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://openrouter.ai; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>AhaBoard · Personal whiteboard tutor</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<header>
+<button id="home" aria-label="AhaBoard home"><svg viewBox="0 0 40 40" width="39" height="39" fill="none" stroke-linecap="round"><rect x="3" y="3" width="34" height="34" rx="10" transform="rotate(-7 20 20)" fill="#fa633e"/><path d="M11 28 18 12 Q19 9 21 13 L28 27 M11 23 27 20" stroke="white" stroke-width="3.4"/></svg>AhaBoard</button>
+<nav><a href="https://github.com/Alan04232/webpage_development/releases/latest/download/ahaboard.apk"><i data-icon="download"></i>Android app</a><button id="settings" aria-label="Settings"><i data-icon="settings"></i><span>Settings</span></button></nav>
+</header>
+<main>
+<section id="intro">
+<svg class="atom" viewBox="0 0 130 125" aria-hidden="true">
+<g fill="none" stroke="#375fa0" stroke-width="2.6" transform="rotate(-14 60 60)">
+<ellipse id="orbit" cx="60" cy="60" rx="50" ry="17"/><use href="#orbit" transform="rotate(60 60 60)"/><use href="#orbit" transform="rotate(120 60 60)"/>
+<circle cx="60" cy="60" r="6" fill="#375fa0"/><circle cx="93" cy="47" r="5" fill="#ffb755" stroke="#222e45"/></g>
+<path d="M10 13v14m-6-7h12m90 67v18m-8-9h16" stroke="#ef673d" stroke-width="3" stroke-linecap="round"/></svg>
+<svg class="plane" viewBox="0 0 170 140" aria-hidden="true" fill="none" stroke="#253653" stroke-width="2.5" stroke-linejoin="round">
+<path d="M5 119C94 136 63 62 42 95S85 129 101 69" stroke-dasharray="6 6"/>
+<path d="M60 35 157 9 124 88 102 61 84 78 86 50Z" fill="#ffd277"/><path d="M86 50 157 9 98 58 84 78Z" fill="#fff9e9"/><path d="M98 58 104 63M57 16l-5-10M46 25l-13-4M141 89l14 8" stroke="#f56b45" stroke-linecap="round"/></svg>
+<h1>What do you want to <em>learn?<svg viewBox="0 0 190 15" preserveAspectRatio="none"><path d="M3 12Q70 -2 186 7Q95 6 20 14" fill="#f66a42"/></svg></em></h1>
+<p>Your AI tutor explains any topic, step by step, on a whiteboard.</p>
+</section>
+<section id="lesson" hidden>
+<div class="row"><button id="back">← New lesson</button><button id="listen"><i data-icon="sound"></i>Read aloud</button></div>
+<article id="board" aria-live="polite"></article>
+<div class="row"><button id="prev">← Previous</button><span id="progress"></span><button id="next">Next step →</button></div>
+</section>
+<form id="composer">
+<textarea id="question" required maxlength="5000" placeholder="Ask a question or enter a topic…" aria-label="Your question"></textarea>
+<div class="row">
+<div id="modes"><button type="button" aria-pressed="true"><i data-icon="book"></i>Topic</button><button type="button" aria-pressed="false"><i data-icon="cap"></i>Exam prep</button><button type="button" aria-pressed="false"><i data-icon="pencil"></i>Homework</button></div>
+<button class="primary" id="teach">Teach me <i data-icon="arrow"></i></button>
+</div>
+</form>
+<p role="status" id="status"></p>
+<section id="examples">
+<h2>Try a sample lesson</h2>
+<div id="cards">
+<button><svg viewBox="0 0 90 80" stroke="#29355a" stroke-width="2.3" fill="none"><g transform="rotate(-28 45 40)"><circle cx="45" cy="40" r="25" fill="#ac9bf4"/><path d="M24 27q18 6 42 0M24 53q18 6 42 0" stroke="#7d67cc"/><path d="M21 33C-32 44 122 54 69 33Q71 37 70 39C109 48 -18 48 20 39Z" fill="#fff9dd"/></g><path d="M13 13v12m-6-6h12m57 30v16m-8-8h16"/><circle cx="55" cy="7" r="2"/></svg><small>Physics</small>Black holes<i data-icon="up"></i></button>
+<button><svg viewBox="0 0 90 80" stroke="#204c46" stroke-width="2.5" fill="#85ce94" stroke-linecap="round"><path d="M44 61Q12 65 9 27Q45 28 44 61Z"/><path d="M45 49Q39 12 82 8Q78 51 45 49Z" fill="#bdda77"/><path d="M45 71Q40 37 67 21M43 61 21 39M27 72h35" fill="none"/><path d="M20 7v10m-5-5h10m48 43v12m-6-6h12"/></svg><small>Biology</small>Photosynthesis<i data-icon="up"></i></button>
+<button><svg viewBox="0 0 90 80" stroke="#423c36" stroke-width="2.3" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M6 62H84L78 57M84 62 78 67M43 74V6L38 12M43 6 48 12"/><path d="M10 16Q42 118 77 16" stroke="#e87837" stroke-width="4"/><circle cx="61" cy="52" r="4" fill="#ffb45e"/><path d="M61 52V62M61 52H43" stroke-dasharray="2 4"/></svg><small>Math</small>Quadratics<i data-icon="up"></i></button>
+</div></section>
+</main>
+<dialog id="config">
+<form method="dialog"><div class="row"><h2>Tutor settings</h2><button value="cancel" formnovalidate aria-label="Close">✕</button></div>
+<label>OpenRouter API key<input type="password" id="key" autocomplete="off" placeholder="sk-or-…"></label>
+<p>Kept in memory until you reload. Questions and recent lesson context go to OpenRouter and the selected model provider.</p>
+<a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">Get an OpenRouter key ↗</a>
+<label>Model ID<input id="model" required value="openrouter/free"></label>
+<p>Free models have usage limits. Other models may cost credits.</p>
+<div class="row"><button value="forget" formnovalidate>Forget key</button><button value="save" class="primary">Save settings</button></div>
+</form></dialog>
+</body></html>

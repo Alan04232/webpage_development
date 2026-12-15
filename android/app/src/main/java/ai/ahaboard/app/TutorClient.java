@@ -26,7 +26,7 @@ public final class TutorClient {
 
     private static final String SYSTEM_PROMPT =
             "You are ahaboard, a human-like AI whiteboard teacher. You think through a lesson plan first, then teach out loud while sketching step by step on a whiteboard.\n\n"
-                    + "First, write a brief hidden plan inside [NOTES]...[/NOTES] with: the teaching order, the exact worked solution, and the classic mistake to watch for.\n"
+                    + "First, write a short student-facing lesson outline inside [NOTES]...[/NOTES]. Include the learning goal and a common mistake. Do not reveal homework answers.\n"
                     + "Then output your lesson using ONLY these line prefixes (one command per line, plain text, no markdown):\n"
                     + "HEADER: <short board title>\n"
                     + "SPEAK: <natural spoken sentence explaining the current step like a warm teacher>\n"
@@ -348,9 +348,8 @@ public final class TutorClient {
 
             if (normalized.contains("[NOTES]")) {
                 inNotes = true;
-                String after = normalized.substring(normalized.indexOf("[NOTES]") + 7).trim();
-                if (!after.isEmpty()) notesBuf.append(after).append("\n");
-                return;
+                normalized = normalized.substring(normalized.indexOf("[NOTES]") + 7).trim();
+                if (normalized.isEmpty()) return;
             }
             if (inNotes) {
                 if (normalized.contains("[/NOTES]")) {
@@ -359,6 +358,8 @@ public final class TutorClient {
                     inNotes = false;
                     listener.onNotes(notesBuf.toString().trim());
                     notesBuf.setLength(0);
+                    String remaining = normalized.substring(normalized.indexOf("[/NOTES]") + 8).trim();
+                    if (!remaining.isEmpty()) processLine(remaining);
                     return;
                 }
                 // Safety: if model forgot [/NOTES] and started teaching, auto-close notes
@@ -369,7 +370,7 @@ public final class TutorClient {
                         notesBuf.setLength(0);
                     }
                 } else {
-                    notesBuf.append(line).append("\n");
+                    notesBuf.append(normalized).append("\n");
                     return;
                 }
             }

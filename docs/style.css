@@ -1,0 +1,79 @@
+*{box-sizing:border-box}
+:root{color:#202c42;font:16px Arial,sans-serif;background:#fbfaf5;--coral:#ed532d;--line:#dfdfda}
+body{margin:0;min-height:100vh;background:radial-gradient(#25324616 .85px,transparent 1px) center/21px 21px}
+button,a,input,textarea{color:inherit;font:inherit}
+button,a,.row,nav,#modes{display:flex;align-items:center;gap:9px}
+button,a{border:none;background:none;cursor:pointer;text-decoration:none;font-size:14px;font-weight:600;padding:11px;border-radius:11px;justify-content:center}
+button:hover,a:hover{background:#263b5510}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid #416db7;outline-offset:3px}
+header,.row{justify-content:space-between}
+header{display:flex;align-items:center;padding:21px 4.6%}
+#home{font-size:24px;letter-spacing:-1.2px;font-weight:750;padding:0}
+nav{gap:20px}
+#settings{border:1px solid var(--line);background:white;padding:11px 16px}
+main{width:min(824px,91%);margin:clamp(62px,12vh,160px) auto 0;padding-bottom:60px}
+#intro{text-align:center;position:relative}
+.atom,.plane{position:absolute;width:15%;left:-15%;top:-18%}
+.plane{width:18%;left:96%;top:6%}
+h1{font:normal clamp(42px,5vw,68px)/1.12 Georgia,serif;letter-spacing:-.05em;margin:0}
+em{color:var(--coral);position:relative;white-space:nowrap}
+em svg{position:absolute;width:100%;left:0;bottom:-5px;height:13px}
+p{color:#626976;line-height:1.55}
+#intro p{font-size:18px;margin:22px auto 38px}
+#composer{background:white;border:1px solid #d9d9d3;border-radius:23px;padding:21px;box-shadow:0 5px 0 #25314607,0 10px 26px #33301d0a}
+#composer:focus-within{border-color:#e49b84}
+textarea{width:100%;resize:none;padding:6px;border:0;outline:none!important;font-size:20px;line-height:1.4;height:100px}
+textarea::placeholder{color:#89909a}
+#modes{gap:2px}
+#modes button{font-size:14px;color:#5d6471;padding:10px 12px}
+#modes [aria-pressed=true]{background:#fff0e9;color:#bd3c17}
+.primary,#next{background:var(--coral);color:white;padding:15px 22px;font-size:16px;gap:13px;border:1px solid #da4925;box-shadow:0 2px 2px #a64a3220}
+.primary:hover,#next:hover{background:#d94420}
+#examples{margin-top:44px}
+h2{font-size:17px;letter-spacing:-.4px;margin:0 0 17px}
+#cards{display:grid;grid-template-columns:repeat(3,1fr);gap:15px}
+#cards button{border:1px solid #23355319;display:block;text-align:left;font-size:18px;letter-spacing:-.55px;position:relative;padding:19px 12px 20px 21px;background:#f0edff;border-radius:17px;transition:transform .2s}
+#cards button:hover{transform:translateY(-4px)}
+#cards button:nth-child(2){background:#e6f4e8}
+#cards button:last-child{background:#fff0dd}
+#cards svg:first-child{display:block;width:75px;height:68px;margin:0 0 15px -4px}
+small{display:block;color:#555f71;font-weight:500;font-size:14px;letter-spacing:0;margin-bottom:6px}
+#cards svg:last-child{position:absolute;right:17px;top:17px}
+dialog{width:min(440px,94%);padding:25px;border:1px solid var(--line);border-radius:20px;color:inherit}
+dialog::backdrop{background:#12203866}
+dialog h2{margin:0;font-size:22px}
+dialog a{color:#215da6;display:inline;padding:0}
+dialog p{font-size:14px}
+label{display:block;font-weight:600;margin-top:22px}
+input{margin-top:9px;padding:12px;width:100%;border:1px solid #ccc;border-radius:9px;font-weight:400}
+#status{font-size:15px;color:#a5381c}
+main:has(#lesson:not([hidden])){margin-top:20px}
+#lesson{margin-bottom:24px}
+#board{overflow-wrap:anywhere;margin:13px 0;padding:clamp(18px,4vw,44px);background:radial-gradient(#25324615 1px,transparent 1px) center/20px 20px white;border:1px solid #d4d6d7;border-radius:16px;min-height:310px}
+#board h2{font: bold 31px Georgia,serif}
+#board p{font-size:19px;color:#33425c;white-space:pre-wrap}
+#board strong{font:italic bold 24px Georgia,serif;background:#fff1ba;white-space:pre-wrap}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:24px;color:#24568c;font-weight:600}
+.flow span{padding:12px;background:#eef6ff;border:2px solid;border-radius:8px;max-width:100%}
+#next{padding:10px 15px;font-size:14px}
+#progress{font-size:14px}
+@media(max-width:1070px){.atom,.plane{width:85px;left:1%;top:-74px}.plane{left:auto;right:1%}}
+@media(max-width:720px){
+header{padding:16px 4%}#home{font-size:20px;gap:6px}#home svg{width:32px}
+nav{gap:4px}nav a{font-size:12px;gap:5px}#settings{padding:9px}#settings span{display:none}
+main{margin-top:52px}h1{max-width:365px;margin:auto;font-size:43px}
+.atom,.plane{width:52px;top:-43px}
+#intro p{font-size:16px;margin:19px auto 24px;max-width:350px}
+#composer{padding:13px}textarea{font-size:17px;height:83px}
+#composer .row{flex-direction:column;align-items:stretch}#modes{justify-content:space-between}
+#modes button{padding:10px 6px;font-size:13px;gap:5px}
+#teach{padding:12px}#examples{margin-top:30px}
+#cards{grid-template-columns:1fr;gap:10px}
+#cards button{padding:16px 12px 16px 91px;font-size:17px}
+#cards svg:first-child{position:absolute;left:20px;top:10px;width:57px;height:57px}
+#cards svg:last-child{top:30px}
+#lesson .row{gap:0}#lesson button{font-size:13px;padding:10px}
+}
+@media(max-width:370px){#modes svg{display:none}nav a svg{display:none}}
+[hidden]{display:none!important}

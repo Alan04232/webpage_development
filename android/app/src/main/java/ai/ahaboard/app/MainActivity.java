@@ -674,11 +674,15 @@ public class MainActivity extends Activity {
 
                     @Override
                     public void onSpeak(String text) {
-                        if (!settings.isAutoSpeakEnabled() || !ttsReady || tts == null) return;
                         final String spoken = cleanForSpeech(text);
                         if (spoken.isEmpty()) return;
                         runOnUiThread(() -> {
                             if (myCancel.get()) return;
+                            if (!settings.isAutoSpeakEnabled() || !ttsReady || tts == null) {
+                                whiteboardView.addWrite(text);
+                                scrollBoardToBottom();
+                                return;
+                            }
                             applyTtsLanguage();
                             tts.speak(spoken, TextToSpeech.QUEUE_ADD, null, "aha_step");
                         });
