@@ -18,7 +18,7 @@ jobs:
           # The signed branch adds only the prebuilt APK to a tested commit.
           test "$(git diff --name-only HEAD^ HEAD)" = "android/ahaboard.apk"
           tag="v$(jq -r .versionName update.json)"
-          test "$GITHUB_REF_NAME" = "signed/$tag"
+          test "${GITHUB_REF_NAME%-retry}" = "signed/$tag"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0"
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           bash android/check-release.sh

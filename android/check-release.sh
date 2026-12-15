@@ -9,6 +9,7 @@ if [[ "$cert" != ed773f2c439530e95691146aadad374ad87a72b286aaf87ea12837b400299a2
   echo "Signing certificate differs from AhaBoard 1.4.0. Refusing release." >&2
   exit 1
 fi
+mkdir -p android/build
 "$tools/aapt" dump badging "$apk" > android/build/badging.txt
 python3 - <<'PY'
 import json
