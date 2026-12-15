@@ -1,5 +1,5 @@
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 import shutil
 site = Path(__file__).resolve().parents[1] / 'docs'
 import json
@@ -34,9 +34,11 @@ with sync_playwright() as api:
         if not i:
             p.fill('#key', 'dummy')
             p.click('button[value=save]')
-        p.wait_for_selector('#teach svg')
+        if i == 2:
+            expect(p.locator('#status')).to_contain_text('Rate limit')
         if i < 2:
-            assert p.inner_text('#board p') == '<b>Test</b>'
+            expect(p.locator('#progress')).to_have_text(f'Step {i+1} of {i+1}')
+            expect(p.locator('#board p')).to_have_text('<b>Test</b>')
     assert 'Rate limit' in p.inner_text('#status')
     assert len(json.loads(calls[1]['messages'][1]['content'])['recentBoard']) == 1
     p.evaluate("() => {\n   document.getElementById('teach').click();\n   document.getElementById('teach').click();\n }")

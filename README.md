@@ -24,4 +24,12 @@ The native app includes voice input, spoken explanations, document attachments a
 
 For a local build, set JAVA_HOME to JDK 17 and ANDROID_SDK_ROOT to an SDK containing build-tools 34.0.0 and platform android-34. Run `bash android/build-apk.sh`. The output is android/ahaboard.apk.
 
-For compatible updates, configure the same signing identity across builds using the workflow secrets ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASS, ANDROID_KEY_ALIAS and ANDROID_KEY_PASS. Without a persistent keystore, builds use a debug certificate and may require uninstalling an older copy, which erases its local data.
+For compatible updates, configure the same signing identity across builds using the workflow secrets ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASS, ANDROID_KEY_ALIAS and ANDROID_KEY_PASS. Without a persistent keystore, local builds use a debug certificate. These builds are for testing only.
+
+## App updates
+
+Version 1.4.1 checks for updates on startup at most once a day after a successful check. Use **API & Settings → App Updates** to change that preference or select **Check for Updates** anytime. The app checks the APK package, version and signing certificate before asking Android to install it. Installation requires your approval.
+
+The 1.4.0 workspace build and 1.4.1 use the same signing certificate. Older GitHub releases used different keys. If Android refuses an upgrade from those releases, save your settings and make sure you can recover your OpenRouter key before uninstalling. Uninstalling clears local data.
+
+For each release, increase VERSION_CODE and VERSION_NAME in android/build-apk.sh and update the matching fields and tagged URL in update.json. Use the original keystore. The workflow checks the certificate and manifest with `bash android/check-release.sh` and skips publication if the signing secret is unavailable. For manual releases, run the same check with the Android SDK and JDK on PATH, then attach android/ahaboard.apk and update.json to the GitHub release for the matching tag. Keep a private backup of the signing key outside the repo.
