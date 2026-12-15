@@ -1,6 +1,6 @@
 {
-  "versionCode": 9,
-  "versionName": "1.4.1",
-  "apkUrl": "https://github.com/Alan04232/webpage_development/releases/download/v1.4.1/ahaboard.apk",
-  "notes": "Daily update checks, verified APK downloads and OpenRouter tutoring. Builds from v1.3.2 and earlier have a different signing key and require a fresh install. Save your settings first."
+  "versionCode": 10,
+  "versionName": "1.5.0",
+  "apkUrl": "https://github.com/Alan04232/webpage_development/releases/download/v1.5.0/ahaboard.apk",
+  "notes": "Read full explanations with diagrams, revision tables and worked examples. Search KTU Notes, KTU Special past papers, Wikipedia and Crossref. Android now protects API keys with Android Keystore."
 }

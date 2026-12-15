@@ -54,6 +54,13 @@ tap(find('Save Settings'))
 # Exercise an in-place package upgrade and verify preferences survive it.
 adb('install', '-r', 'android/ahaboard.apk')
 adb('shell', 'am', 'start', '-W', '-n', 'ai.ahaboard.app/.MainActivity')
+tap(find('Revise'))
+tap(find('Guide'))
+tap(find('Try a sample lesson'))
+find('Sample lesson')
+tap(find('Search · KTU'))
+find('Find notes & papers')
+adb('shell', 'input', 'keyevent', '4')
 tap(find('API & Settings'))
 find('Save Settings', True)
 assert find('Check for updates on launch').get('checked') == 'false'

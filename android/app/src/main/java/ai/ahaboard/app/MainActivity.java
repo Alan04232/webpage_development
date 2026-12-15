@@ -101,6 +101,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         settings = new AppSettings(this);
+        if (settings.migrationFailed) Toast.makeText(this,"Key protection unavailable. Please re-enter your API key in Settings.",Toast.LENGTH_LONG).show();
         root = new FrameLayout(this);
         setContentView(root);
         whiteboardView = new WhiteboardView(this);
@@ -164,10 +165,10 @@ public class MainActivity extends Activity {
                     } else {
                         BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
                         StringBuilder sb = new StringBuilder();
-                        String line;
-                        while ((line = br.readLine()) != null && sb.length() < 6000) {
-                            sb.append(line).append("\n");
-                        }
+                        char[] block = new char[1024];
+                        int n;
+                        while (sb.length()<6000 && (n=br.read(block,0,Math.min(block.length,6000-sb.length())))!=-1)
+                            sb.append(block,0,n);
                         extracted = sb.toString().trim();
                     }
 
@@ -235,6 +236,9 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ Render
 
     private void render() {
+        int secure = android.view.WindowManager.LayoutParams.FLAG_SECURE;
+        if (currentScreen==SCREEN_SETTINGS) getWindow().addFlags(secure);
+        else getWindow().clearFlags(secure);
         palette = ThemePalette.resolve(this, settings.getThemeMode());
         palette.applyToWindow(this);
         root.setBackgroundColor(palette.bg);
@@ -336,22 +340,23 @@ public class MainActivity extends Activity {
 
         LinearLayout modesRow = new LinearLayout(this);
         modesRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[] modeIds = {TutorClient.MODE_TOPIC, TutorClient.MODE_EXAM, TutorClient.MODE_HOMEWORK};
+        String[] modeIds = {TutorClient.MODE_TOPIC, TutorClient.MODE_EXAM, TutorClient.MODE_HOMEWORK, TutorClient.MODE_REVIEW};
         for (int i = 0; i < modeIds.length; i++) {
             final String modeId = modeIds[i];
             boolean selected = modeId.equals(currentMode);
             TextView tab = new TextView(this);
             tab.setText(TutorClient.modeLabel(modeId));
-            tab.setTextSize(13);
+            tab.setTextSize(12);
             tab.setTypeface(Typeface.DEFAULT_BOLD);
             tab.setGravity(Gravity.CENTER);
             tab.setTextColor(selected ? palette.accentText : palette.text);
             GradientDrawable tabBg = rounded(selected ? palette.accent : palette.chipBg, 10);
             if (!selected) tabBg.setStroke(dp(1), palette.border);
             tab.setBackground(tabBg);
-            tab.setPadding(dp(10), dp(8), dp(10), dp(8));
+            tab.setPadding(dp(1), dp(8), dp(1), dp(8));
             tab.setOnClickListener(v -> {
                 if (!isStreaming) {
+                    currentPrompt = promptInput.getText().toString();
                     currentMode = modeId;
                     render();
                 }
@@ -375,7 +380,13 @@ public class MainActivity extends Activity {
             currentScreen = SCREEN_SETTINGS;
             render();
         });
-        topControls.addView(connStatus);
+        LinearLayout resources = new LinearLayout(this);
+        resources.setGravity(Gravity.CENTER_VERTICAL);
+        resources.addView(connStatus, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView lookup = toolChip("Search · KTU");
+        lookup.setOnClickListener(v -> showResearch());
+        resources.addView(lookup);
+        topControls.addView(resources);
         container.addView(topControls);
 
         // Whiteboard Canvas Area (takes all remaining vertical space)
@@ -404,7 +415,7 @@ public class MainActivity extends Activity {
 
         sourcesBtn = smallActionChip("Sources");
         sourcesBtn.setVisibility(lastSources.isEmpty() ? View.GONE : View.VISIBLE);
-        sourcesBtn.setOnClickListener(v -> showTextDialog("Verified Sources", android.text.TextUtils.join("\n• ", lastSources)));
+        sourcesBtn.setOnClickListener(v -> showResults(new ArrayList<>(lastSources)));
         boardHeader.addView(sourcesBtn);
 
         notesBtn = smallActionChip("Notes");
@@ -443,7 +454,10 @@ public class MainActivity extends Activity {
             }
         });
         boardHeader.addView(copyBtn);
-        boardCard.addView(boardHeader);
+        android.widget.HorizontalScrollView headerScroll = new android.widget.HorizontalScrollView(this);
+        headerScroll.addView(boardHeader);
+        headerScroll.setFillViewport(true);
+        boardCard.addView(headerScroll);
 
         boardErrorView = new TextView(this);
         boardErrorView.setTextSize(13);
@@ -492,12 +506,18 @@ public class MainActivity extends Activity {
 
         promptInput = new EditText(this);
         promptInput.setText(currentPrompt);
+        promptInput.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence v,int a,int b,int c) {}
+            public void onTextChanged(CharSequence v,int a,int b,int c) { currentPrompt = v.toString(); }
+            public void afterTextChanged(android.text.Editable value) {}
+        });
         promptInput.setHint(TutorClient.modePlaceholder(currentMode));
         promptInput.setHintTextColor(palette.textMuted);
         promptInput.setTextColor(palette.text);
         promptInput.setTextSize(15);
         promptInput.setMinLines(1);
         promptInput.setMaxLines(4);
+        promptInput.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(5000)});
         promptInput.setBackground(null);
         askCard.addView(promptInput);
 
@@ -590,8 +610,15 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        askActions.addView(startBtn);
-        askCard.addView(askActions);
+        // Keep Teach visible even when the optional tools need horizontal scrolling.
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.HorizontalScrollView tools = new android.widget.HorizontalScrollView(this);
+        tools.setFillViewport(true);
+        tools.addView(askActions);
+        actions.addView(tools,new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT,1));
+        actions.addView(startBtn);
+        askCard.addView(actions);
         container.addView(askCard, askLp);
 
         return container;
@@ -632,6 +659,9 @@ public class MainActivity extends Activity {
         if (!whiteboardView.isEmpty()) {
             whiteboardView.addDivider();
         }
+        int replyTop = whiteboardView.isEmpty() ? 0 : whiteboardView.getHeight();
+        whiteboardView.addHeader("You · " + prompt);
+        boardScrollView.post(() -> boardScrollView.scrollTo(0, replyTop));
         boardMeta = TutorClient.modeLabel(currentMode) + (settings.isWebResearchEnabled() ? " · researching…" : " · preparing…");
         if (boardMetaView != null) boardMetaView.setText(boardMeta);
         if (boardErrorView != null) boardErrorView.setVisibility(View.GONE);
@@ -666,6 +696,7 @@ public class MainActivity extends Activity {
                             if (myCancel.get()) return;
                             lastSources.clear();
                             lastSources.addAll(sources);
+                            if (sources.isEmpty()) whiteboardView.addWrite("No online results. Answer based on model knowledge.");
                             if (sourcesBtn != null && !lastSources.isEmpty()) {
                                 sourcesBtn.setVisibility(View.VISIBLE);
                             }
@@ -690,22 +721,19 @@ public class MainActivity extends Activity {
                             if (type == WhiteboardView.TYPE_HEADER) whiteboardView.addHeader(payload);
                             else if (type == WhiteboardView.TYPE_GRAPH) whiteboardView.addGraph(payload);
                             else if (type == WhiteboardView.TYPE_DIAGRAM) whiteboardView.addDiagram(payload);
+                            else if (type == WhiteboardView.TYPE_TABLE) whiteboardView.addTable(payload);
                             else whiteboardView.addWrite(payload);
-                            scrollBoardToBottom();
                         });
                     }
 
                     @Override
                     public void onSpeak(String text) {
                         final String spoken = cleanForSpeech(text);
-                        if (spoken.isEmpty()) return;
+
                         runOnUiThread(() -> {
                             if (myCancel.get()) return;
-                            if (!settings.isAutoSpeakEnabled() || !ttsReady || tts == null) {
-                                whiteboardView.addWrite(text);
-                                scrollBoardToBottom();
-                                return;
-                            }
+                            whiteboardView.addWrite(text);
+                            if (spoken.isEmpty() || !settings.isAutoSpeakEnabled() || !ttsReady || tts == null) return;
                             applyTtsLanguage();
                             tts.speak(spoken, TextToSpeech.QUEUE_ADD, null, "aha_step");
                         });
@@ -715,6 +743,7 @@ public class MainActivity extends Activity {
                     public void onDone(String rawAssistantText) {
                         runOnUiThread(() -> {
                             if (myCancel.get()) return;
+                            if (history.size() >= 12) history.subList(0,2).clear();
                             history.add(new TutorClient.ChatTurn("user", prompt));
                             history.add(new TutorClient.ChatTurn("assistant", rawAssistantText));
                             isStreaming = false;
@@ -742,12 +771,6 @@ public class MainActivity extends Activity {
                         });
                     }
                 }));
-    }
-
-    private void scrollBoardToBottom() {
-        if (boardScrollView != null) {
-            boardScrollView.post(() -> boardScrollView.fullScroll(View.FOCUS_DOWN));
-        }
     }
 
     private void updateStreamingButton() {
@@ -891,6 +914,16 @@ public class MainActivity extends Activity {
         final EditText modelInput = styledEditText(settings.getModel(), AppSettings.DEFAULT_MODEL, false);
         final EditText apiKeyInput = styledEditText(settings.getApiKey(), "sk-...", true);
 
+        apiKeyInput.setSaveEnabled(false);
+        if (Build.VERSION.SDK_INT>=26) apiKeyInput.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        baseUrlInput.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence v, int a, int b, int c) {}
+            public void onTextChanged(CharSequence v, int a, int b, int c) {}
+            public void afterTextChanged(android.text.Editable value) {
+                apiKeyInput.setText("");
+            }
+        });
+
         // --- Appearance & Dark Mode ---
         body.addView(sectionHeader("Appearance & Dark Mode"));
 
@@ -978,7 +1011,7 @@ public class MainActivity extends Activity {
                 if (!AppSettings.cleanBaseUrl(baseUrlInput.getText().toString()).equals(p[1])) {
                     apiKeyInput.setText("");
                 }
-                baseUrlInput.setText(p[1]);
+                if (!baseUrlInput.getText().toString().equals(p[1])) baseUrlInput.setText(p[1]);
                 modelInput.setText(p[2]);
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -991,7 +1024,7 @@ public class MainActivity extends Activity {
         body.addView(fieldLabel("API Base URL"));
         body.addView(baseUrlInput);
 
-        body.addView(fieldLabel("API Key (stored locally on device)"));
+        body.addView(fieldLabel("API key · encrypted with Android Keystore"));
         body.addView(apiKeyInput);
 
         final boolean[] keyVisible = {false};
@@ -1063,7 +1096,7 @@ public class MainActivity extends Activity {
         body.addView(sectionHeader("Tutor, Research & Voice"));
 
         final CheckBox researchCheck = new CheckBox(this);
-        researchCheck.setText("Ground answers with Wikipedia, DuckDuckGo & KTU Notes");
+        researchCheck.setText("Search online with your question (Wikipedia, Crossref and KTU sites)");
         researchCheck.setChecked(settings.isWebResearchEnabled());
         researchCheck.setTextColor(palette.text);
         researchCheck.setTextSize(13.5f);
@@ -1293,6 +1326,10 @@ public class MainActivity extends Activity {
             settings.setUpdateUrl(updateUrlInput.getText().toString());
             settings.setWebResearchEnabled(researchCheck.isChecked());
             settings.setAutoSpeakEnabled(autoSpeakCheck.isChecked());
+            if (!apiKeyInput.getText().toString().trim().isEmpty() && !settings.hasApiKey()) {
+                Toast.makeText(this, "Could not encrypt key. Please retry.", Toast.LENGTH_LONG).show();
+                return;
+            }
             Toast.makeText(this, "Settings saved", Toast.LENGTH_SHORT).show();
             currentScreen = SCREEN_BOARD;
             render();
@@ -1336,13 +1373,33 @@ public class MainActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(16), dp(14), dp(16), dp(28));
 
+        Button example = new Button(this);
+        example.setText("Try a sample lesson");
+        example.setAllCaps(false);
+        example.setOnClickListener(v -> {
+            if (isStreaming) return;
+            currentScreen = SCREEN_BOARD;
+            render();
+            if (!whiteboardView.isEmpty()) whiteboardView.addDivider();
+            whiteboardView.addHeader("How a stack works");
+            whiteboardView.addWrite("Think of a stack of plates. The last plate you add is the first one you can take off. This is called last in, first out (LIFO).");
+            whiteboardView.addDiagram("Start empty [] -> Push 4  [4] -> Push 9  [4, 9] -> Pop returns 9  [4]");
+            whiteboardView.addTable("Operation | Effect ; Push | Add a new top item ; Peek | Read the top without removing it ; Pop | Remove and return the top item");
+            whiteboardView.addWrite("Quick check: after pushing 6 onto [4], what will two consecutive pops return?");
+            history.add(new TutorClient.ChatTurn("user", "Explain stacks."));
+            history.add(new TutorClient.ChatTurn("assistant",whiteboardView.exportPlainText().substring(
+                    whiteboardView.exportPlainText().lastIndexOf("How a stack works"))));
+            boardMeta = "Sample lesson";
+            boardMetaView.setText(boardMeta);
+        });
+        body.addView(example);
         body.addView(sectionHeader("How AhaBoard Works"));
         body.addView(infoCard(
                 "Handwritten Whiteboard + Voice",
-                "AhaBoard plans internal Teacher's Notes first, then draws steps, diagrams, and computed math graphs on the board while speaking each step out loud."));
+                "Use Revise for a one-minute recap. Ask for an example, table, diagram or graph. Open Search · KTU to look up past papers by code, then attach a PDF or type a question."));
         body.addView(infoCard(
                 "Grounded Web Research",
-                "Before teaching, AhaBoard checks Wikipedia and DuckDuckGo so definitions, dates, and formulas are grounded in verified references."));
+                "Enable search to look up Wikipedia, IEEE and Nature records via Crossref, KTU Notes and KTU Special. Sources may be incomplete. Check original papers before citing them."));
         body.addView(infoCard(
                 "Cut In Anytime",
                 "Tap 🎙️ Speak (or type a follow-up) mid-lesson to pause the tutor and ask why a step works."));
@@ -1390,6 +1447,51 @@ public class MainActivity extends Activity {
                 .setMessage(message)
                 .setPositiveButton("Close", null)
                 .show();
+    }
+
+    private void showResearch() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18),dp(8),dp(18),dp(4));
+        EditText query = styledEditText(promptInput.getText().toString(), "Subject or KTU code, e.g. CST201", false);
+        box.addView(query);
+        CheckBox enabled = new CheckBox(this);
+        enabled.setText("Search automatically when I tap Teach");
+        enabled.setChecked(settings.isWebResearchEnabled());
+        box.addView(enabled);
+        new AlertDialog.Builder(this).setTitle("Find notes & papers")
+                .setMessage("Search sends topic keywords to Wikipedia and Crossref (IEEE and Nature). Include KTU or a course code for notes and past papers. No API key needed for lookup.")
+                .setView(box).setNegativeButton("Cancel",null)
+                .setNeutralButton("Save", (d,w) -> settings.setWebResearchEnabled(enabled.isChecked()))
+                .setPositiveButton("Search", (d,w) -> {
+                    settings.setWebResearchEnabled(enabled.isChecked());
+                    String term=query.getText().toString().trim();
+                    if (term.isEmpty()) { showResults(new ArrayList<>()); return; }
+                    Toast.makeText(this,"Looking up sources…",Toast.LENGTH_SHORT).show();
+                    io.execute(() -> {
+                        ResearchClient.ResearchResult r=ResearchClient.gather(term);
+                        runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) showResults(r.sources); });
+                    });
+                }).show();
+    }
+
+    private void showResults(List<String> sources) {
+        List<String> entries=new ArrayList<>(sources);
+        entries.add("Browse KTU Notes\nhttps://ktunotes.in/");
+        entries.add("KTU Special · previous papers\nhttps://ktuspecial.in/pyq/");
+        String[] titles=new String[entries.size()];
+        for (int i=0;i<entries.size();i++)
+            titles[i]=(i<sources.size()?"["+(i+1)+"] ":"")+entries.get(i).split("\n",2)[0];
+        new AlertDialog.Builder(this).setTitle(sources.isEmpty()?"No results · browse sites":"Sources & further reading")
+                .setItems(titles,(d,i)->{
+                    String item=entries.get(i);
+                    Uri uri=Uri.parse(item.substring(item.lastIndexOf('\n')+1));
+                    if (!"https".equals(uri.getScheme())) return;
+                    try { startActivity(new Intent(Intent.ACTION_VIEW,uri)); }
+                    catch (android.content.ActivityNotFoundException e) {
+                        Toast.makeText(this,"No browser available",Toast.LENGTH_SHORT).show();
+                    }
+                }).setNegativeButton("Close",null).show();
     }
 
     private void showAttachUrlDialog() {

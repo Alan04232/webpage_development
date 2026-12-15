@@ -26,6 +26,7 @@ public final class WhiteboardView extends View {
     public static final int TYPE_GRAPH = 2;
     public static final int TYPE_DIAGRAM = 3;
     public static final int TYPE_DIVIDER = 4;
+    public static final int TYPE_TABLE = 5;
 
     private static final class BoardItem {
         final int type;
@@ -133,7 +134,15 @@ public final class WhiteboardView extends View {
         invalidate();
     }
 
+    public void addTable(String text) {
+        if (text == null || text.isEmpty()) return;
+        items.add(new BoardItem(TYPE_TABLE, text));
+        requestLayout();
+        invalidate();
+    }
+
     public void addGraph(String spec) {
+        if (spec != null && spec.length()>140) { addWrite(spec); return; }
         if (spec == null || spec.trim().isEmpty()) return;
         items.add(new BoardItem(TYPE_GRAPH, spec.trim()));
         requestLayout();
@@ -181,7 +190,7 @@ public final class WhiteboardView extends View {
             boolean pending = false;
             for (BoardItem item : items) {
                 if (item.type == TYPE_WRITE && item.revealedChars < item.text.length()) {
-                    item.revealedChars = Math.min(item.text.length(), item.revealedChars + 3);
+                    item.revealedChars = Math.min(item.text.length(), item.revealedChars + 16);
                     pending = true;
                     break;
                 }
@@ -225,7 +234,9 @@ public final class WhiteboardView extends View {
             case TYPE_GRAPH:
                 return dp(190);
             case TYPE_DIAGRAM:
-                return dp(86);
+                return flow(null, item.text, 0, 0, innerWidth);
+            case TYPE_TABLE:
+                return table(null, item.text, 0, 0, innerWidth);
             case TYPE_DIVIDER:
                 return dp(22);
             default:
@@ -241,9 +252,10 @@ public final class WhiteboardView extends View {
 
         // Subtle whiteboard dot-grid
         canvas.drawColor(palette.surface);
+        android.graphics.Rect clip = canvas.getClipBounds();
         int step = dp(20);
         for (int gx = step; gx < w; gx += step) {
-            for (int gy = step; gy < h; gy += step) {
+            for (int gy = Math.max(step, clip.top/step*step); gy < Math.min(clip.bottom+step,h); gy += step) {
                 canvas.drawCircle(gx, gy, dp(1.0f), dotPaint);
             }
         }
@@ -253,6 +265,8 @@ public final class WhiteboardView extends View {
         int y = dp(16);
 
         for (BoardItem item : items) {
+            if (y>clip.bottom) break;
+            if (y+item.measuredHeight<clip.top) { y+=item.measuredHeight; continue; }
             switch (item.type) {
                 case TYPE_HEADER: {
                     StaticLayout layout = buildLayout(item.text, headerPaint, innerWidth);
@@ -292,7 +306,12 @@ public final class WhiteboardView extends View {
                     break;
                 }
                 case TYPE_DIAGRAM: {
-                    drawDiagram(canvas, item.text, padX, y, innerWidth, dp(72));
+                    flow(canvas, item.text, padX, y, innerWidth);
+                    y += item.measuredHeight;
+                    break;
+                }
+                case TYPE_TABLE: {
+                    table(canvas, item.text, padX, y, innerWidth);
                     y += item.measuredHeight;
                     break;
                 }
@@ -408,51 +427,71 @@ public final class WhiteboardView extends View {
         canvas.drawPath(path, curvePaint);
     }
 
-    private void drawDiagram(Canvas canvas, String spec, int left, int top, int width, int height) {
-        String[] nodes = spec.split("->|\\|");
-        List<String> clean = new ArrayList<>();
-        for (String n : nodes) {
-            String t = n.trim();
-            if (!t.isEmpty()) clean.add(t);
-        }
-        if (clean.isEmpty()) return;
-
-        int count = Math.min(clean.size(), 4);
-        int gap = dp(18);
-        float boxW = (width - gap * (count - 1)) / (float) count;
-        float boxH = height - dp(8);
-
-        Paint borderPaint = new Paint(linePaint);
-        borderPaint.setColor(palette.accent);
-        borderPaint.setStrokeWidth(dp(1.8f));
-
-        TextPaint nodePaint = new TextPaint(labelPaint);
-        nodePaint.setColor(palette.text);
-        nodePaint.setTextSize(sp(12.5f));
-
-        for (int i = 0; i < count; i++) {
-            float bx = left + i * (boxW + gap);
-            float by = top + dp(4);
-            RectF r = new RectF(bx, by, bx + boxW, by + boxH);
-            canvas.drawRoundRect(r, dp(8), dp(8), boxFillPaint);
-            canvas.drawRoundRect(r, dp(8), dp(8), borderPaint);
-
-            String label = clean.get(i);
-            StaticLayout sl = buildLayout(label, nodePaint, Math.max(20, (int) (boxW - dp(10))));
-            canvas.save();
-            canvas.translate(bx + dp(5), by + Math.max(dp(4), (boxH - sl.getHeight()) / 2f));
-            sl.draw(canvas);
-            canvas.restore();
-
-            if (i < count - 1) {
-                float ax1 = bx + boxW + dp(2);
-                float ax2 = bx + boxW + gap - dp(2);
-                float ay = by + boxH / 2f;
-                canvas.drawLine(ax1, ay, ax2, ay, borderPaint);
-                canvas.drawLine(ax2 - dp(4), ay - dp(4), ax2, ay, borderPaint);
-                canvas.drawLine(ax2 - dp(4), ay + dp(4), ax2, ay, borderPaint);
+    // The same layout pass measures and paints, including wrapped labels at large font scales.
+    private int flow(Canvas canvas, String spec, int left, int top, int width) {
+        String[] labels = spec.split("[-=]+>|→|⇒|\\|", 6);
+        TextPaint text = new TextPaint(handPaint);
+        text.setTextSize(sp(textSizeSp - 1));
+        Paint line = new Paint(curvePaint);
+        line.setStrokeWidth(dp(1.5f));
+        int y = top + dp(6);
+        int mid = left + width/2;
+        for (int i=0; i<labels.length; i++) {
+            String label = labels[i].trim().replaceAll("^\\[|\\]$", "");
+            StaticLayout content = StaticLayout.Builder.obtain(label,0,label.length(),text,width-dp(24))
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER).build();
+            int bottom = y + content.getHeight() + dp(16);
+            if (canvas!=null) {
+                RectF box = new RectF(left+dp(3),y,left+width-dp(3),bottom);
+                canvas.drawRoundRect(box,dp(9),dp(9),boxFillPaint);
+                canvas.drawRoundRect(box,dp(9),dp(9),line);
+                canvas.save();
+                canvas.translate(left+dp(12),y+dp(8));
+                content.draw(canvas);
+                canvas.restore();
+                if (i+1<labels.length) {
+                    int end=bottom+dp(16);
+                    canvas.drawLine(mid,bottom,mid,end,line);
+                    canvas.drawLine(mid-dp(5),end-dp(5),mid,end,line);
+                    canvas.drawLine(mid+dp(5),end-dp(5),mid,end,line);
+                }
             }
+            y = bottom + dp(19);
         }
+        return y-top;
+    }
+
+    private int table(Canvas canvas, String spec, int left, int top, int width) {
+        String[] rows = spec.split(";+|\\n", 10);
+        int y=top+dp(5);
+        int cols=Math.min(3, rows[0].split("\\|").length);
+        cols=Math.max(1,cols);
+        int col=width/cols;
+        TextPaint text = new TextPaint(handPaint);
+        text.setTextSize(sp(textSizeSp-1));
+        for (int i=0;i<rows.length;i++) {
+            String[] values = rows[i].split("\\|",cols);
+            StaticLayout[] cells=new StaticLayout[cols];
+            text.setFakeBoldText(i==0);
+            int height=0;
+            for (int j=0;j<cols;j++) {
+                cells[j]=buildLayout(j<values.length?values[j].trim():"",text,Math.max(1,col-dp(14)));
+                height=Math.max(height,cells[j].getHeight()+dp(14));
+            }
+            if (canvas!=null) {
+                if (i==0) canvas.drawRect(left,y,left+width,y+height,boxFillPaint);
+                for (int j=0;j<cols;j++) {
+                    int x=left+j*col;
+                    canvas.drawRect(x,y,x+col,y+height,linePaint);
+                    canvas.save();
+                    canvas.translate(x+dp(7),y+dp(7));
+                    cells[j].draw(canvas);
+                    canvas.restore();
+                }
+            }
+            y+=height;
+        }
+        return y-top+dp(14);
     }
 
     @SuppressWarnings("deprecation")

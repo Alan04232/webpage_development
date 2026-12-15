@@ -28,9 +28,13 @@ public final class AppSettings {
     public static final String[] FONT_SIZES = {"small", "medium", "large"};
 
     private final SharedPreferences prefs;
+    public final boolean migrationFailed;
 
     public AppSettings(Context context) {
         this.prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String legacy = prefs.getString("api_key", "");
+        if (prefs.contains("api_key")) setApiKey(legacy);
+        migrationFailed = !legacy.isEmpty() && !hasApiKey();
     }
 
     public String getBaseUrl() {
@@ -41,12 +45,29 @@ public final class AppSettings {
         prefs.edit().putString("base_url", cleanBaseUrl(value)).commit();
     }
 
-    public String getApiKey() {
-        return prefs.getString("api_key", "");
+    public String getApiKey() { return keyFor(getBaseUrl()); }
+
+    public String keyFor(String address) {
+        String encrypted = prefs.getString("credential", "");
+        if (encrypted.isEmpty()) return "";
+        try {
+            return KeyVault.open(encrypted, address);
+        } catch (Exception invalid) {
+            return "";
+        }
     }
 
     public void setApiKey(String value) {
-        prefs.edit().putString("api_key", value == null ? "" : value.trim()).commit();
+        String key = value == null ? "" : value.trim();
+        SharedPreferences.Editor editor = prefs.edit().remove("api_key").remove("credential");
+        if (!key.isEmpty()) {
+            try {
+                editor.putString("credential", KeyVault.seal(key, getBaseUrl()));
+            } catch (Exception unavailable) {
+                // Never fall back to storing plaintext.
+            }
+        }
+        editor.commit();
     }
 
     public String getModel() {
@@ -159,7 +180,7 @@ public final class AppSettings {
     public void resetDefaults() {
         prefs.edit()
                 .putString("base_url", DEFAULT_BASE_URL)
-                .putString("api_key", "")
+                .remove("api_key").remove("credential")
                 .putString("model", DEFAULT_MODEL)
                 .putString("language", DEFAULT_LANGUAGE)
                 .putString("theme_mode", DEFAULT_THEME)

@@ -31,6 +31,7 @@ jobs:
           bash /tmp/previous/build-apk.sh
           mv /tmp/previous/ahaboard.apk /tmp/previous.apk
           bash android/build-apk.sh
+          java -ea -cp "android/build/classes:$ANDROID_SDK_ROOT/platforms/android-34/android.jar" tests/LessonTest.java
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34

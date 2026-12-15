@@ -113,9 +113,11 @@ public final class AppUpdater {
             StringBuilder sb = new StringBuilder();
             try (BufferedReader br = new BufferedReader(
                     new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = br.readLine()) != null) {
-                    sb.append(line);
+                char[] block = new char[2048];
+                int n;
+                while ((n=br.read(block))!=-1) {
+                    if (sb.length()+n>32768) throw new java.io.IOException("Update manifest too large.");
+                    sb.append(block,0,n);
                 }
             }
 

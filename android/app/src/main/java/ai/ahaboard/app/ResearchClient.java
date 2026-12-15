@@ -2,230 +2,135 @@ package ai.ahaboard.app;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.io.*;
+import java.net.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.regex.*;
 
-import java.io.BufferedReader;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-
-/**
- * Gathers verified reference snippets from Wikipedia, DuckDuckGo, and KTU study sites
- * (ktunotes.in, keralanotes.com, ktustudents.in) so the tutor does not rely solely on model weights.
- */
+/** Only fixed public search endpoints. Never send API credentials or attachments. */
 public final class ResearchClient {
-
-    private static final Pattern KTU_CODE_PATTERN =
-            Pattern.compile("\\b(?:ktu|[a-z]{2,4}\\d{3}|module\\s*[1-5]|s[1-8]\\b)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern DDG_RESULT_LINK =
-            Pattern.compile("<a[^>]+class=\"result__a\"[^>]+href=\"([^\"]+)\"[^>]*>(.*?)</a>", Pattern.DOTALL);
-    private static final Pattern DDG_RESULT_SNIPPET =
-            Pattern.compile("<a[^>]+class=\"result__snippet\"[^>]*>(.*?)</a>", Pattern.DOTALL);
+    private static final Pattern CODE = Pattern.compile("(?i)\\b[A-Z]{2,6}[- ]?\\d{3}[A-Z]?\\b");
+    private static final ExecutorService POOL = Executors.newFixedThreadPool(5);
 
     public static final class ResearchResult {
-        public final String contextText;
-        public final List<String> sources;
-
-        public ResearchResult(String contextText, List<String> sources) {
-            this.contextText = contextText;
-            this.sources = sources;
+        public final List<String> sources = new ArrayList<>();
+        public String contextText = "";
+        public boolean hasData() { return !contextText.isEmpty(); }
+        void add(String title, String url, String excerpt) {
+            if (title.isEmpty() || !url.startsWith("https://")) return;
+            sources.add(title + "\n" + url);
+            contextText += "[" + sources.size() + "] " + title + " — " + excerpt + "\n";
         }
+    }
 
-        public boolean hasData() {
-            return contextText != null && !contextText.trim().isEmpty();
+    static String clean(String s) {
+        return s.replaceAll("(?s)<[^>]{0,400}>", "").replace("&amp;", "&")
+                .replace("&#038;", "&").replaceAll("\\s+", " ").trim();
+    }
+
+    static String topic(String query) {
+        String s = query.trim().replaceAll("\\s+", " ").replaceFirst(
+                "(?i)^(please )?(explain|teach me about|teach me|what is|what are|how does|tell me about|summarize) ", "")
+                .replaceAll("(?i)\\b(ktu|pyqs?|previous year question papers?|notes)\\b", "")
+                .replaceAll("[?!.]+$", "").trim();
+        return s.substring(0, Math.min(100, s.length()));
+    }
+
+    private static String get(String address) throws Exception {
+        HttpURLConnection c = (HttpURLConnection)new URL(address).openConnection();
+        try {
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(4500);
+            c.setReadTimeout(5000);
+            c.setRequestProperty("User-Agent", "AhaBoard/1.5 (https://github.com/Alan04232/webpage_development)");
+            if (c.getResponseCode() != 200) return "";
+            try (Reader in = new InputStreamReader(c.getInputStream(), "UTF-8")) {
+                char[] block = new char[4096];
+                StringBuilder text = new StringBuilder();
+                int n;
+                while ((n=in.read(block)) != -1) {
+                    if (text.length()+n > 600000) return "";
+                    text.append(block,0,n);
+                }
+                return text.toString();
+            }
+        } finally { c.disconnect(); }
+    }
+
+    private static List<String[]> papers(String id) throws Exception {
+        String url = "https://ktuspecial.in/pyq/" + id.toLowerCase(Locale.ROOT) + "/";
+        Matcher m = Pattern.compile("kpf-paper-name\">([A-Za-z]+ 20[0-9]{2})<").matcher(get(url));
+        List<String> dates = new ArrayList<>();
+        while (m.find() && dates.size()<16) dates.add(m.group(1));
+        if (dates.isEmpty()) return Collections.emptyList();
+        return Collections.singletonList(new String[]{"KTU Special · " + id + " · " +
+                android.text.TextUtils.join(", ", dates), url, "Exam dates only. No question text retrieved."});
+    }
+
+    private static List<String[]> notes(String query) throws Exception {
+        JSONArray hits = new JSONArray(get("https://ktunotes.in/wp-json/wp/v2/search?search=" +
+                query + "&per_page=10&_fields=title,url"));
+        List<String[]> list = new ArrayList<>();
+        for (int i=0; i<hits.length() && list.size()<4; i++) {
+            JSONObject row = hits.getJSONObject(i);
+            String link = row.optString("url");
+            String name = clean(row.optString("title"));
+            if (link.startsWith("https://ktunotes.in/") && name.matches("(?i).*(notes|question paper).*"))
+                list.add(new String[]{"KTU Notes · "+name, link, "Resource title only."});
         }
+        return list;
+    }
+
+    private static List<String[]> wiki(String q) throws Exception {
+        String url = "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrnamespace=0&gsrlimit=1&prop=extracts&exintro=1&explaintext=1&exchars=1000&format=json&formatversion=2&gsrsearch="+q;
+        JSONObject page = new JSONObject(get(url)).getJSONObject("query").getJSONArray("pages").getJSONObject(0);
+        return Collections.singletonList(new String[]{"Wikipedia · "+page.getString("title"),
+                "https://en.wikipedia.org/?curid="+page.getInt("pageid"), page.optString("extract")});
+    }
+
+    private static List<String[]> journal(String q, String prefix, String label) throws Exception {
+        String url = "https://api.crossref.org/works?filter=prefix:"+prefix+
+                "&query.title="+q+"&rows=1&select=title,DOI,abstract";
+        JSONObject item = new JSONObject(get(url)).getJSONObject("message").getJSONArray("items").getJSONObject(0);
+        String doi = item.getString("DOI");
+        if (!doi.startsWith(prefix+"/")) return Collections.emptyList();
+        String summary = clean(item.optString("abstract", "Bibliographic record only."));
+        return Collections.singletonList(new String[]{label+" · "+clean(item.getJSONArray("title").getString(0)),
+                "https://doi.org/"+doi, summary.substring(0, Math.min(750,summary.length()))});
     }
 
     public static ResearchResult gather(String query) {
-        String clean = cleanQuery(query);
-        if (clean.isEmpty() || isTooVague(clean)) {
-            return new ResearchResult("", new ArrayList<>());
-        }
-
-        StringBuilder context = new StringBuilder();
-        List<String> sources = new ArrayList<>();
-
-        boolean isKtuQuery = KTU_CODE_PATTERN.matcher(query == null ? "" : query).find();
-
-        // 1. KTU Notes & KTU Special Notes search when KTU / course codes / modules are mentioned
-        if (isKtuQuery) {
-            searchKtuSites(clean, context, sources);
-        }
-
-        // 2. Wikipedia search + summary
+        ResearchResult result = new ResearchResult();
+        Matcher match = CODE.matcher(query);
+        String id = match.find() ? match.group().replaceAll("[- ]","").toUpperCase(Locale.ROOT) : "";
+        String subject = topic(query);
+        if (subject.length()<2 && id.isEmpty()) return result;
         try {
-            String encoded = URLEncoder.encode(clean, "UTF-8");
-            String searchUrl = "https://en.wikipedia.org/w/api.php?action=query&list=search"
-                    + "&srsearch=" + encoded + "&format=json&srlimit=2";
-            String searchBody = httpGet(searchUrl, "application/json");
-            if (!searchBody.isEmpty()) {
-                JSONObject root = new JSONObject(searchBody);
-                JSONObject queryObj = root.optJSONObject("query");
-                JSONArray results = queryObj != null ? queryObj.optJSONArray("search") : null;
-                if (results != null) {
-                    for (int i = 0; i < Math.min(2, results.length()); i++) {
-                        String title = results.getJSONObject(i).optString("title", "");
-                        if (title.isEmpty()) continue;
-                        String summary = fetchWikipediaSummary(title);
-                        if (!summary.isEmpty()) {
-                            context.append("[Wikipedia: ").append(title).append("]\n")
-                                    .append(summary).append("\n\n");
-                            sources.add("Wikipedia: " + title);
-                        }
-                    }
+            String q = URLEncoder.encode(subject,"UTF-8");
+            List<Callable<List<String[]>>> tasks = new ArrayList<>();
+            if (!id.isEmpty()) tasks.add(() -> papers(id));
+            if (!id.isEmpty() || query.matches("(?is).*\\b(ktu|pyqs?)\\b.*"))
+                tasks.add(() -> notes(id.isEmpty()?q:id));
+            String academic = CODE.matcher(subject).replaceAll("").trim();
+            if (academic.length()>=3) {
+                String title = URLEncoder.encode(academic,"UTF-8");
+                tasks.add(() -> wiki(title));
+                tasks.add(() -> journal(title,"10.1109","IEEE via Crossref"));
+                tasks.add(() -> journal(title,"10.1038","Nature Portfolio via Crossref"));
+            }
+            for (Future<List<String[]>> job : POOL.invokeAll(tasks, 7, TimeUnit.SECONDS)) {
+                try {
+                    for (String[] row : job.get()) result.add(row[0], row[1], row[2]);
+                } catch (ExecutionException | CancellationException unavailable) {
+                    // One unavailable provider should not discard other results.
                 }
             }
-        } catch (Exception ignored) {
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (UnsupportedEncodingException impossible) {
+            throw new AssertionError(impossible);
         }
-
-        // 3. DuckDuckGo Instant Answer API
-        try {
-            String encoded = URLEncoder.encode(clean, "UTF-8");
-            String ddgUrl = "https://api.duckduckgo.com/?q=" + encoded
-                    + "&format=json&no_html=1&skip_disambig=1";
-            String ddgBody = httpGet(ddgUrl, "application/json");
-            if (!ddgBody.isEmpty()) {
-                JSONObject ddg = new JSONObject(ddgBody);
-                String abs = ddg.optString("AbstractText", "").trim();
-                String absSrc = ddg.optString("AbstractSource", "").trim();
-                if (!abs.isEmpty()) {
-                    String label = absSrc.isEmpty() ? "DuckDuckGo" : absSrc;
-                    if (!sources.contains("Wikipedia: " + ddg.optString("Heading", ""))) {
-                        context.append("[").append(label).append("]\n")
-                                .append(abs).append("\n\n");
-                        sources.add(label);
-                    }
-                }
-            }
-        } catch (Exception ignored) {
-        }
-
-        return new ResearchResult(context.toString().trim(), sources);
-    }
-
-    private static void searchKtuSites(String cleanQuery, StringBuilder context, List<String> sources) {
-        try {
-            String ktuQ = "site:ktunotes.in OR site:keralanotes.com OR site:ktustudents.in " + cleanQuery;
-            String encoded = URLEncoder.encode(ktuQ, "UTF-8");
-            String html = httpGet("https://html.duckduckgo.com/html/?q=" + encoded, "text/html");
-            if (html.isEmpty()) return;
-
-            Matcher linkMatcher = DDG_RESULT_LINK.matcher(html);
-            Matcher snipMatcher = DDG_RESULT_SNIPPET.matcher(html);
-
-            int added = 0;
-            while (linkMatcher.find() && added < 3) {
-                String title = stripTags(linkMatcher.group(2));
-                String snippet = snipMatcher.find() ? stripTags(snipMatcher.group(1)) : "";
-                if (!title.isEmpty() && !snippet.isEmpty()) {
-                    context.append("[KTU Notes: ").append(title).append("]\n")
-                            .append(snippet).append("\n\n");
-                    sources.add("KTU Notes: " + title);
-                    added++;
-                }
-            }
-        } catch (Exception ignored) {
-        }
-    }
-
-    private static String fetchWikipediaSummary(String title) {
-        try {
-            String slug = URLEncoder.encode(title.replace(" ", "_"), "UTF-8").replace("+", "%20");
-            String url = "https://en.wikipedia.org/api/rest_v1/page/summary/" + slug;
-            String body = httpGet(url, "application/json");
-            if (body.isEmpty()) return "";
-            JSONObject obj = new JSONObject(body);
-            String extract = obj.optString("extract", "").trim();
-            if (extract.length() > 900) {
-                extract = extract.substring(0, 900) + "...";
-            }
-            return extract;
-        } catch (Exception ignored) {
-            return "";
-        }
-    }
-
-    private static boolean isTooVague(String q) {
-        String lower = q.toLowerCase(Locale.US).trim();
-        return lower.length() < 3
-                || "question".equals(lower)
-                || "questions".equals(lower)
-                || "solve".equals(lower)
-                || "explain".equals(lower)
-                || "help".equals(lower)
-                || "answer".equals(lower)
-                || "notes".equals(lower)
-                || "exam".equals(lower)
-                || "this".equals(lower);
-    }
-
-    private static String cleanQuery(String raw) {
-        if (raw == null) return "";
-        String q = raw.trim().replaceAll("\\s+", " ");
-        q = q.replaceFirst("(?i)^(explain|teach me about|what is|what are|how does|how do|why does|why do|tell me about|solve)\\s+", "");
-        q = q.replaceAll("[?!.,]+$", "").trim();
-        if (q.length() > 120) {
-            q = q.substring(0, 120);
-        }
-        return q;
-    }
-
-    private static String stripTags(String html) {
-        if (html == null) return "";
-        return html.replaceAll("(?s)<[^>]+>", " ")
-                .replace("&amp;", "&")
-                .replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .replace("&quot;", "\"")
-                .replace("&#39;", "'")
-                .replace("&nbsp;", " ")
-                .replaceAll("\\s+", " ")
-                .trim();
-    }
-
-    private static String httpGet(String urlString, String accept) {
-        HttpURLConnection conn = null;
-        try {
-            conn = (HttpURLConnection) new URL(urlString).openConnection();
-            conn.setInstanceFollowRedirects(true);
-            conn.setRequestMethod("GET");
-            conn.setConnectTimeout(5000);
-            conn.setReadTimeout(6000);
-            conn.setRequestProperty("User-Agent",
-                    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36");
-            conn.setRequestProperty("Accept", accept);
-            int code = conn.getResponseCode();
-            if (code < 200 || code >= 300) {
-                return "";
-            }
-            return readAll(conn.getInputStream());
-        } catch (Exception e) {
-            return "";
-        } finally {
-            if (conn != null) {
-                conn.disconnect();
-            }
-        }
-    }
-
-    private static String readAll(InputStream stream) {
-        if (stream == null) return "";
-        try (BufferedReader br = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = br.readLine()) != null) {
-                sb.append(line);
-            }
-            return sb.toString();
-        } catch (Exception e) {
-            return "";
-        }
+        return result;
     }
 }

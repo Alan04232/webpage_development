@@ -4,9 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#fbfaf5">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://openrouter.ai; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://openrouter.ai https://en.wikipedia.org https://api.crossref.org https://ktunotes.in; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <title>AhaBoard · Personal whiteboard tutor</title>
 <link rel="stylesheet" href="style.css">
+<script defer src="research.js"></script>
 <script defer src="app.js"></script>
 </head>
 <body>
@@ -29,16 +31,31 @@
 </section>
 <section id="lesson" hidden>
 <div class="row"><button id="back">← New lesson</button><button id="listen"><i data-icon="sound"></i>Read aloud</button></div>
+<div id="history"></div>
+<div id="asked" hidden></div>
 <article id="board" aria-live="polite"></article>
 <div class="row"><button id="prev">← Previous</button><span id="progress"></span><button id="next">Next step →</button></div>
+<div id="reading"><button id="full">Full answer</button><button id="recap">Quick revision</button></div>
 </section>
 <form id="composer">
 <textarea id="question" required maxlength="5000" placeholder="Ask a question or enter a topic…" aria-label="Your question"></textarea>
 <div class="row">
-<div id="modes"><button type="button" aria-pressed="true"><i data-icon="book"></i>Topic</button><button type="button" aria-pressed="false"><i data-icon="cap"></i>Exam prep</button><button type="button" aria-pressed="false"><i data-icon="pencil"></i>Homework</button></div>
+<div id="modes"><button type="button" aria-pressed="true"><i data-icon="book"></i>Topic</button><button type="button" aria-pressed="false"><i data-icon="cap"></i>Exam prep</button><button type="button" aria-pressed="false"><i data-icon="pencil"></i>Homework</button><button type="button" aria-pressed="false">Revise</button></div>
 <button class="primary" id="teach">Teach me <i data-icon="arrow"></i></button>
 </div>
 </form>
+<div class="row" id="researchTools">
+<label><input type="checkbox" id="online"> Search with my question</label>
+<button id="browse">KTU notes &amp; papers <i data-icon="up"></i></button></div>
+<p id="privacy" hidden>Search sends topic keywords to Wikipedia and Crossref for IEEE and Nature records. KTU searches also use KTU Notes.</p>
+<dialog id="library">
+<div class="row"><h2>KTU study library</h2><button id="dismiss" aria-label="Close library">✕</button></div>
+<form id="find"><label>Course code or subject<input required id="course" maxlength="90" placeholder="CST201 or Data Structures"></label>
+<button class="primary">Find notes &amp; papers</button></form>
+<p>Search KTU Notes by subject. Enter a course code to open KTU Special’s previous-year papers. No AI key needed.</p>
+<div id="results" aria-live="polite"></div>
+<a href="https://ktuspecial.in/pyq/" target="_blank" rel="noopener noreferrer">Browse KTU Special papers ↗</a>
+</dialog>
 <p role="status" id="status"></p>
 <section id="examples">
 <h2>Try a sample lesson</h2>
